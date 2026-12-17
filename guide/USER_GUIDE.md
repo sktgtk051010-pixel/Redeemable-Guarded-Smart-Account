@@ -98,10 +98,10 @@ ETH 使用原生 ETH 数量；ERC-20 使用 Token 原始单位。单笔金额超
 1. Owner 或账户自身发起赎回；
 2. 状态进入 `RedemptionPending`；
 3. 等待 `redemptionDelay`；
-4. 到期后可以成熟并完成赎回；
+4. 到期后任何地址都可以调用 `matureRedemption()` 记录成熟，但 `completeRedemption()` 仍需要 Owner 或账户自身调用；
 5. 状态进入 `Redeemed`，Hook 跳过策略检查，但账户权限仍然有效。
 
-等待期间仍然受 Risk Hook 保护，不能通过提前完成来绕过等待期。普通模块治理也不能卸载受保护 Hook。
+等待期间仍然受 Risk Hook 保护，不能通过提前完成来绕过等待期。普通模块治理也不能卸载受保护 Hook。到期只会让状态具备成熟条件，不会自动让 Hook 旁路；必须完成赎回并把账户状态写入 `Redeemed`。
 
 ## 9. 用户视角生命周期
 
@@ -151,7 +151,7 @@ flowchart TD
 
 ### 谁控制钱包？
 
-Owner 控制执行授权、模块治理和赎回；PolicyAdmin 只负责延迟配置风险规则，不能直接获得账户资产执行权限。
+Owner 控制执行授权、模块治理和赎回；PolicyAdmin 只负责延迟配置风险规则，不能直接获得账户资产执行权限。PolicyAdmin 在初始化时绑定，当前不能轮换；丢失后策略无法继续配置，部署时应使用可恢复的治理地址。
 
 ### 可以使用 DeFi 或 NFT 吗？
 

@@ -124,13 +124,20 @@ stateDiagram-v2
     [*] --> Active
     Active --> RedemptionPending: initiateRedemption
     RedemptionPending --> Active: cancelRedemption
-    RedemptionPending --> Redeemable: redemptionDelay 到期
-    Redeemable --> Redeemed: matureRedemption / completeRedemption
+    RedemptionPending --> Redeemable: matureRedemption（到期后）
+    RedemptionPending --> Redeemed: completeRedemption（到期后内部成熟）
+    Redeemable --> Redeemed: completeRedemption
     Active --> Active: 非赎回期间受保护执行
     Redeemed --> Redeemed: 仍需满足账户权限与执行解析
 ```
 
+赎回状态机的安全边界是：`Active`、`RedemptionPending`、`Redeemable`、`Redeemed` 四个状态只允许规定的五条转换边；等待期未到时不能成熟或完成，`Redeemed` 也没有回退路径。`redemptionState()` 会在到期后把尚未落盘的 `RedemptionPending` 视图为 `Redeemable`，但风控旁路使用独立的 `riskState()`/存储状态，只有 `completeRedemption()` 真正写入 `Redeemed` 后才生效，因此“到点”不会自动变成“已旁路”。
+
+赎回的活性需要区分两步：`matureRedemption()` 没有权限限制，任何地址都可以在到期后推动 `RedemptionPending -> Redeemable`；最终的 `completeRedemption()` 仍要求 Owner 或账户自身调用。因此 Owner 丢失时，当前项目没有独立恢复主体，不能宣称完整的 `Pending -> Redeemed` 流程具备无权限活性。
+
 赎回进入 `Redeemed` 后只跳过策略检查；它不把账户变成无权限的任意调用器，也不允许 delegatecall、未知 self-call 或未安装 Executor 绕过账户权限。
+
+账户初始化时只写入一次 `PolicyAdmin`，当前 `GuardedSmartAccount` 和 `PolicyManager` 都没有管理员轮换接口。该地址不可轮换是当前不可升级设计的治理约束：PolicyAdmin 丢失会使策略配置无法继续变更，错误或恶意配置可能造成拒绝服务，但 PolicyAdmin 本身不能直接调用账户资产执行入口。部署时应使用预先确定且可恢复的治理地址，例如经过验证的多签合约。
 
 ## 风控决策流程
 

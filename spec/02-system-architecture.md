@@ -194,6 +194,13 @@ stateDiagram-v2
 
 `Redeemable` 可以通过显式 `matureRedemption()` 落盘，也可以由 `completeRedemption()` 在达到时间后先内部成熟再完成。`RedemptionPending` 和 `Redeemable` 期间风控仍然强制；只有 `Redeemed` 允许旁路。时间戳使用 `block.timestamp`，边界为 `block.timestamp >= redeemAfter`。
 
+### 9.1 赎回安全性、活性与治理边界
+
+- **Safety**：赎回状态机包含 `Active`、`RedemptionPending`、`Redeemable`、`Redeemed` 四态，允许的状态边为 `Active → RedemptionPending`、`RedemptionPending → Active`、`RedemptionPending → Redeemable`、`Redeemable → Redeemed` 以及到期时 `RedemptionPending → Redeemed`（完成函数内部先成熟）。等待期未到时，`matureRedemption()` 和 `completeRedemption()` 都不能完成赎回；`Redeemed` 没有回退边。
+- **双视图边界**：`redemptionState()` 可以在时间到达后把 Pending 动态展示为 `Redeemable`，但 `riskState()` 和 `isRiskBypassed()` 读取账户已落盘状态。只有 Owner/账户自身成功执行 `completeRedemption()` 后写入 `Redeemed`，Risk Hook 才会旁路，因此到期本身不会自动解除风控。
+- **Liveness 的准确范围**：`matureRedemption()` 是无权限入口，所以任何地址都可以在到期后推动 `Pending → Redeemable`，不需要 keeper 或 Owner 在线；但 `completeRedemption()` 仍由 `onlyRedemptionController` 限制为 Owner 或账户自身，Owner 不可用时不存在独立恢复主体。这里成立的是“成熟步骤的活性”，不是最终完成步骤的无权限活性。
+- **PolicyAdmin 约束**：PolicyAdmin 在账户初始化和 PolicyManager 注册时绑定，当前没有轮换或恢复接口。它是不可升级架构下的部署治理约束，不是直接资产盗取权限；PolicyAdmin 丢失会冻结规则配置，错误或恶意配置可能造成拒绝服务。部署时应选择可恢复的治理地址，并在部署清单中记录该限制。
+
 ## 10. 模块卸载路径
 
 普通 `uninstallModule` 对 `RiskControlHook` 永久拒绝；不能通过 Owner 的普通 UserOperation、自调用、batch 或 Executor 触发卸载来解除风控。赎回完成不调用 `onUninstall`，而是把账户状态置为 `Redeemed`，RiskControlHook 继续存在但在读取状态后逻辑旁路。这样退出不依赖不可信 Hook 配合。

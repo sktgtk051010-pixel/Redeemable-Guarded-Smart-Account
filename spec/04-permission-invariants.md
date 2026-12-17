@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | Owner | 签名普通 UserOperation；发起/取消/完成赎回；按账户治理规则管理普通模块 | 在赎回完成前直接卸载/替换 RiskControlHook；通过自调用绕过保护 |
 | OwnerValidator | 校验 Owner 签名 | 转移资产、修改规则、改变赎回状态 |
-| PolicyAdmin | 排队、执行、取消延迟后的 PolicyManager 规则 | 资产执行、Owner/Validator/模块治理、赎回 |
+| PolicyAdmin | 排队、执行、取消延迟后的 PolicyManager 规则 | 资产执行、Owner/Validator/模块治理、赎回；当前不能轮换自身地址 |
 | RiskControlHook | 解析执行上下文；读账户赎回状态；调用 PolicyManager | 资产转移、Owner 管理、安装/卸载模块、直接改账户状态 |
 | Executor | 仅在明确安装并授权时触发受支持执行 | 在未安装/未授权时执行；触发治理；绕过 Hook |
 | EntryPoint | 仅由项目锁定的 canonical v0.7 EntryPoint 调用标准验证/执行入口 | 改写账户内部风控语义；非 canonical 地址不能被绑定 |
@@ -36,6 +36,16 @@
 | INV-14 | 账户、Hook、PolicyManager、策略和 Validator 状态只能由各自拥有者通过指定接口修改；普通 Solidity storage 按合约边界、共享模块按 account key 隔离 | 所有状态 | 状态归属、权限和账户 mapping 一致 | 错误 account key、跨账户读写、代理误用 | storage isolation 行为测试 + 构建产物检查 | T-24 |
 | INV-15 | Owner 私钥失陷时，攻击者可以按设计发起赎回，但不能在等待期内即时旁路 | Owner key compromised model | 时间锁 delay 非零且完成函数有时间检查 | `initiate` 直接设置 Redeemed、时间戳边界错误 | 攻击者模型测试 | T-15,T-22 |
 | INV-16 | Account 和 Factory 只能绑定项目锁定的 canonical ERC-4337 v0.7 EntryPoint，且该地址必须存在合约代码 | 构造和部署 | canonical 地址常量、代码存在性和部署配置一致 | 传入零地址、EOA、普通合约或其他 EntryPoint | 构造器负向测试、部署/Fork 配置校验 | T-27 |
+
+## 3.1 赎回安全性与活性边界
+
+当前赎回状态机的安全性成立于以下明确不变量：四个状态为 `Active`、`RedemptionPending`、`Redeemable`、`Redeemed`；合法状态边为五条——`Active → RedemptionPending`、`RedemptionPending → Active`、`RedemptionPending → Redeemable`、`Redeemable → Redeemed`，以及到期时由 `completeRedemption()` 内部成熟后执行的 `RedemptionPending → Redeemed`。成熟前不能完成，`Redeemed` 不可回退。
+
+`redemptionState()` 和 `riskState()` 是有意分离的两个视图：前者可以在时间到达后动态显示 `Redeemable`，后者只返回已落盘状态；Risk Hook 只在已落盘的 `Redeemed` 状态旁路。因此到期时间到达不会自动让资产执行跳过策略检查。
+
+活性结论需要限定范围：`matureRedemption()` 无权限限制，任何地址都可以在到期后推动成熟记录；但最终 `completeRedemption()` 仍要求 Owner 或账户自身调用。Owner 不可用时，当前系统没有独立恢复主体。这是当前权限设计的治理约束，不应表述为完整赎回流程完全 permissionless。
+
+PolicyAdmin 同样是一次绑定、不可轮换的治理地址。它不能直接执行账户资产或改变 Owner，但丢失会使策略无法继续配置，错误配置可能造成拒绝服务。该限制应在部署清单和运行文档中明确记录，并通过部署前选择可恢复的治理地址来降低运维风险。
 
 ## 4. 源码执行矩阵
 

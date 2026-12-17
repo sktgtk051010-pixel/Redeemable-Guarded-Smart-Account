@@ -53,6 +53,7 @@ contract FrequencyLimitPolicy is IRiskPolicy {
      * @param account 智能账户地址
      * @param asset 风控资产地址
      * @param input 新的限额策略配置输入
+     * @dev 设置策略时会将窗口起点重置为当前时间，并清零当前窗口交易次数。
      */
     function setFrequencyPolicy(address account, address asset, PolicyTypes.PolicyInput calldata input)
         external
@@ -83,7 +84,7 @@ contract FrequencyLimitPolicy is IRiskPolicy {
     }
 
     /**
-     * @notice 检查执行上下文是否满足当前风险策略。
+     * @notice 检查当前交易是否超过窗口次数限制，并在通过后增加当前窗口交易计数。
      * @param context 风险策略检查上下文
      */
     function check(PolicyTypes.RiskContext calldata context) external override onlyPolicyManager {

@@ -81,14 +81,14 @@ library PolicyTypes {
 
     /**
      * @notice 由 ExecutionDecoder 解析生成并交给策略检查的单次执行上下文
-     * @dev 字段描述的是账户实际尝试执行的调用；amount 为资产数量，value 为该调用携带的原生 ETH 数量
+     * @dev 字段描述的是账户实际尝试执行的调用；amount 为资产数量，value 为账户外层调用携带的原生 ETH 数量
      * @param account 发起本次执行的智能账户地址
      * @param caller 触发账户执行的原始调用者地址
      * @param target 账户将要调用的目标合约地址
      * @param asset 本次调用涉及的资产地址，address(0) 表示原生 ETH
      * @param recipient ERC-20 转账的接收方，或原生 ETH 转账的接收方
      * @param amount 本次转移的资产数量，单位为对应资产的最小单位
-     * @param value 本次目标调用携带的原生 ETH 数量，单位为 wei
+     * @param value 账户外层调用携带的原生 ETH 数量，即账户入口的 msg.value，单位为 wei
      * @param selector 目标调用的函数选择器
      * @param kind 本次调用对应的受支持调用类型
      */

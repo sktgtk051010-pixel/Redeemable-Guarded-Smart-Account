@@ -66,7 +66,7 @@ abstract contract AccountExecutionGuard {
     /**
      * @notice 调用单个目标并校验目标返回结果。
      * @param target 目标地址
-     * @param value 账户本次执行携带的 ETH 数量
+     * @param value 目标子调用携带的原生 ETH 数量，单位为 wei
      * @param callData 目标调用数据
      * @return result 被调用目标返回的数据
      */

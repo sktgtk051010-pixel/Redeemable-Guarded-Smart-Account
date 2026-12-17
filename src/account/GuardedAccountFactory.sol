@@ -47,7 +47,7 @@ contract GuardedAccountFactory is RiskEvents {
     }
 
     /**
-     * @notice 使用 CREATE2 创建并原子初始化受保护智能账户。
+     * @notice 使用 CREATE2 创建并原子初始化账户；若预测地址已有账户，则校验配置后返回现有账户。
      * @param owner_ Owner 地址
      * @param policyAdmin_ PolicyAdmin 地址
      * @param redemptionDelay_ 赎回等待时间

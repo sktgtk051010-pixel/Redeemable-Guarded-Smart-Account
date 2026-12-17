@@ -127,7 +127,7 @@ abstract contract DeploymentConfig is Script, DeploymentRegistry {
     }
 
     /**
-     * @notice 校验工厂代码并创建账户。
+     * @notice 校验工厂代码并创建或返回账户。
      * @param params 部署参数
      * @param factory 账户工厂地址
      * @return account 账户地址

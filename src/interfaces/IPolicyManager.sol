@@ -50,10 +50,10 @@ interface IPolicyManager {
     function policyDelay(address account) external view returns (uint64);
 
     /**
-     * @notice 按顺序调用三个风险策略检查一批账户执行。
+     * @notice 按固定顺序检查并更新 denylist、金额窗口和频率窗口状态；任一策略失败则整笔调用回滚。
      * @param account 智能账户地址
      * @param caller 发起账户执行的调用者
-     * @param value 账户本次执行携带的 ETH 数量
+     * @param value 账户外层调用携带的原生 ETH 数量，即账户入口的 msg.value，单位为 wei
      * @param mode ERC-7579 execution mode
      * @param executions 待检查的执行列表
      */

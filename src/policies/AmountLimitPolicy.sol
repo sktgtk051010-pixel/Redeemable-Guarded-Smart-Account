@@ -54,6 +54,7 @@ contract AmountLimitPolicy is IRiskPolicy {
      * @param account 智能账户地址
      * @param asset 风控资产地址
      * @param input 新的限额策略配置输入
+     * @dev 设置策略时会将窗口起点重置为当前时间，并清零当前窗口累计金额。
      */
     function setAmountPolicy(address account, address asset, PolicyTypes.PolicyInput calldata input)
         external
@@ -85,7 +86,7 @@ contract AmountLimitPolicy is IRiskPolicy {
     }
 
     /**
-     * @notice 检查执行上下文是否满足当前风险策略。
+     * @notice 检查执行金额是否满足单笔和窗口限额，并在通过后累计当前窗口金额。
      * @param context 风险策略检查上下文
      */
     function check(PolicyTypes.RiskContext calldata context) external override onlyPolicyManager {

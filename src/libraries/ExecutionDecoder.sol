@@ -163,7 +163,7 @@ library ExecutionDecoder {
      * @notice 将一笔执行转换为风险策略使用的上下文。
      * @param account 智能账户地址
      * @param caller 发起账户执行的调用者
-     * @param value 账户本次执行携带的 ETH 数量
+     * @param value 账户外层调用携带的原生 ETH 数量，即账户入口的 msg.value，单位为 wei
      * @param execution 待转换的执行描述
      * @return context 风险策略使用的执行上下文
      */
@@ -281,7 +281,7 @@ library ExecutionDecoder {
 
     /**
      * @notice 复制 calldata 的指定字节范围。
-     * @param data 模块安装或卸载使用的数据
+     * @param data 待读取的执行编码数据
      * @param start 数据读取的起始位置
      * @param length 需要复制或读取的字节长度
      * @return output 复制得到的字节数据
@@ -302,7 +302,7 @@ library ExecutionDecoder {
 
     /**
      * @notice 复制内存中的指定字节范围。
-     * @param data 模块安装或卸载使用的数据
+     * @param data 待读取的执行编码数据
      * @param start 数据读取的起始位置
      * @param length 需要复制或读取的字节长度
      * @return output 复制得到的字节数据

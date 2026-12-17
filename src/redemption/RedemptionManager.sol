@@ -56,6 +56,7 @@ abstract contract RedemptionManager is IRedemptionManager, RiskEvents {
 
     /**
      * @notice 返回账户赎回状态以及可成熟时间。
+     * @dev 当存储状态为 RedemptionPending 且时间锁已成熟时，返回 Redeemable；该判断仅修改返回值，不会更新存储状态。
      * @return state 当前赎回状态
      * @return redeemAfter 赎回可成熟的时间点
      */

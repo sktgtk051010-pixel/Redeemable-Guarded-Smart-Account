@@ -3,21 +3,33 @@ pragma solidity 0.8.27;
 
 /// @notice ERC-4337 v0.7 形状的账户操作数据。
 struct PackedUserOperation {
+    /// @notice 发起该 UserOperation 的智能账户地址。
     address sender;
+    /// @notice 账户使用的 nonce，用于防止 UserOperation 重放。
     uint256 nonce;
+    /// @notice 账户尚未部署时使用的初始化代码；账户已部署时通常为空。
     bytes initCode;
+    /// @notice 传递给账户的执行 calldata。
     bytes callData;
+    /// @notice 打包的账户验证 gas 限制和账户执行 gas 限制。
     bytes32 accountGasLimits;
+    /// @notice UserOperation 的预验证 gas 费用。
     uint256 preVerificationGas;
+    /// @notice 打包的最大优先费和最大 gas 费。
     bytes32 gasFees;
+    /// @notice Paymaster 及其验证所需的数据；无 Paymaster 时为空。
     bytes paymasterAndData;
+    /// @notice 账户 Validator 使用的签名数据。
     bytes signature;
 }
 
 /// @notice 账户执行守卫使用的目标调用描述。
 struct Execution {
+    /// @notice 账户将要调用的目标地址。
     address target;
+    /// @notice 该目标子调用携带的原生 ETH 数量，单位为 wei。
     uint256 value;
+    /// @notice 传给目标地址的函数选择器和参数。
     bytes callData;
 }
 
@@ -50,13 +62,13 @@ interface IAccountExecute {
 interface IERC7579Module {
     /**
      * @notice 为调用账户安装模块并初始化对应状态。
-     * @param data 模块安装或卸载使用的数据
+     * @param data 模块安装时使用的初始化数据
      */
     function onInstall(bytes calldata data) external;
 
     /**
      * @notice 为调用账户卸载模块并清理对应状态。
-     * @param data 模块安装或卸载使用的数据
+     * @param data 模块卸载时使用的清理数据
      */
     function onUninstall(bytes calldata data) external;
 
@@ -102,8 +114,8 @@ interface IERC7579Hook is IERC7579Module {
     /**
      * @notice 在账户执行前校验调用上下文并生成 Hook 数据。
      * @param msgSender 账户执行的原始调用者
-     * @param value 账户本次执行携带的 ETH 数量
-     * @param msgData 编码的调用或初始化数据
+     * @param value 账户外层调用携带的原生 ETH 数量，即账户入口的 msg.value，单位为 wei
+     * @param msgData 编码后的账户执行上下文，当前格式为 abi.encode(mode, executionCalldata)
      * @return hookData 生成的 Hook 校验数据
      */
     function preCheck(address msgSender, uint256 value, bytes calldata msgData) external returns (bytes memory hookData);

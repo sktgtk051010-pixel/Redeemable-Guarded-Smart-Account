@@ -104,7 +104,8 @@ contract RiskControlHook is IRiskControlHook {
     }
 
     /**
-     * @notice 为调用账户卸载模块并清理对应状态。
+     * @notice 拒绝卸载受保护的 Risk Hook。
+     * @dev 本项目的 Risk Hook 生命周期不可移除，因此该函数始终回滚。
      */
     function onUninstall(bytes calldata) external pure override {
         require(false, "The protected hook cannot be uninstalled");
@@ -113,8 +114,8 @@ contract RiskControlHook is IRiskControlHook {
     /**
      * @notice 在账户执行前校验调用上下文并生成 Hook 数据。
      * @param msgSender 账户执行的原始调用者
-     * @param value 账户本次执行携带的 ETH 数量
-     * @param msgData 编码的调用或初始化数据
+     * @param value 账户外层调用携带的原生 ETH 数量，即账户入口的 msg.value，单位为 wei
+     * @param msgData 编码后的账户执行上下文，当前格式为 abi.encode(mode, executionCalldata)
      * @return hookData 生成的 Hook 校验数据
      */
     function preCheck(address msgSender, uint256 value, bytes calldata msgData)
@@ -184,7 +185,7 @@ contract RiskControlHook is IRiskControlHook {
      * @param account 智能账户地址
      * @param policyManager PolicyManager 地址
      * @param msgSender 账户执行的原始调用者
-     * @param value 账户本次执行携带的 ETH 数量
+     * @param value 账户外层调用携带的原生 ETH 数量，即账户入口的 msg.value，单位为 wei
      * @param mode ERC-7579 execution mode
      * @param executions 待检查的执行列表
      */

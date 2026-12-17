@@ -7,22 +7,26 @@ import {PolicyTypes} from "../libraries/PolicyTypes.sol";
 /// @notice 赎回状态机的外部接口。
 interface IRedemptionManager {
     /**
-     * @notice 发起赎回并记录时间锁成熟时间。
+     * @notice 由赎回控制者发起赎回并记录时间锁成熟时间。
+     * @dev 仅在账户处于 Active 状态时可调用。
      */
     function initiateRedemption() external;
 
     /**
-     * @notice 在时间锁成熟前取消赎回。
+     * @notice 由赎回控制者在时间锁成熟前取消赎回。
+     * @dev 仅在账户处于 RedemptionPending 且时间锁尚未成熟时可调用。
      */
     function cancelRedemption() external;
 
     /**
-     * @notice 将已到期的赎回从 Pending 转为 Redeemable。
+     * @notice 将已到期的赎回从 RedemptionPending 转为 Redeemable。
+     * @dev 该函数无权限限制，但必须等待时间锁成熟。
      */
     function matureRedemption() external;
 
     /**
-     * @notice 完成已成熟的赎回并进入 Redeemed 状态。
+     * @notice 由赎回控制者完成已成熟的赎回并进入不可逆的 Redeemed 状态。
+     * @dev 账户处于到期的 RedemptionPending 或 Redeemable 状态时均可完成；Pending 状态会先在内部成熟。
      */
     function completeRedemption() external;
 

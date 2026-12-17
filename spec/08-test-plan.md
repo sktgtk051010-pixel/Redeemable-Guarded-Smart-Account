@@ -1,0 +1,139 @@
+# 完整验证计划
+
+## 1. 验证原则
+
+本文只定义测试和结果记录方式，不预填“通过”。每条测试完成后填入 commit、命令、运行环境和实际结果；失败必须保留最小复现。测试对象是当前 `src/` 的合约及其目标集成边界，文档本身不能替代测试。
+
+当前状态：非 Fork 回归、UserOperation、恶意合约、Fuzz/Invariant 和普通 storage isolation 已执行；coverage/snapshot 未在本次文档审查中重跑。本次 Fork RPC 连接超时，真实广播和外部审计仍是发布门槛。
+
+## 2. 测试层次
+
+- **单元测试**：解析、规则、状态转换、错误和事件。
+- **集成测试**：Account + Validator + RiskControlHook + PolicyManager + 三个策略 + Token/Target。
+- **UserOperation 端到端**：本地非 Fork 用例通过 `MockEntryPoint` 模拟 v0.7 形状的 `handleOps`、验证、执行和费用；真实 canonical EntryPoint 只由 Fork 用例验证，不能把两者混称。
+- **权限测试**：每个角色与未授权 caller 的正/负路径。
+- **状态机测试**：所有合法/非法边和时间边界。
+- **Fuzz/Invariant**：随机 calldata、资产金额、batch 长度、时间和 sender。
+- **恶意合约测试**：重入 Hook、恶意 Token、revert 目标、恶意模块回调。
+- **Gas/测试网**：只记录实际测量，不能预填性能结论。
+
+## 3. 当前源码组件映射
+
+| 测试对象 | 实际源码 | 必测边界 |
+| --- | --- | --- |
+| Account | `account/GuardedSmartAccount.sol` | constructor/initializer、EntryPoint 校验、三类执行入口、module lifecycle、四态 redemption、普通 storage 隔离 |
+| Factory | `account/GuardedAccountFactory.sol` | CREATE2 地址计算、canonical module 绑定、重复 salt、原子初始化 |
+| Validator | `validators/OwnerValidator.sol` | `onInstall/onUninstall`、账户隔离、ECDSA 长度/低半阶/`userOp.sender`、ERC-1271、EntryPoint nonce 交互 |
+| Hook | `hooks/RiskControlHook.sol` | `preCheck/postCheck`、治理 selector、赎回旁路、Hook 永久不可卸载 |
+| PolicyManager | `policies/PolicyManager.sol` | 账户注册、PolicyAdmin、pending delay、策略顺序和 Hook-only check |
+| Policies | `DenylistPolicy`、`AmountLimitPolicy`、`FrequencyLimitPolicy` | denylist、单笔/窗口金额、固定窗口次数和策略级访问控制 |
+| Execution library | `ExecutionDecoder` | mode 高位保留位、single/batch、packed calldata、selector/长度边界 |
+| Interface boundary | `AccountInterfaces.sol` | Packed UserOperation、EntryPoint v0.7、Validator/Hook 回调 ABI 和 view 语义 |
+| 内部组件 | `AccountExecutionGuard`、`RedemptionManager`、`RedemptionTimelock`、`ModuleLifecycleGuard` | 以继承后的实际 Account 入口测试执行保护、状态机和模块治理 |
+
+## 4. 测试结果记录格式
+
+```text
+Test ID:
+Command:
+Commit:
+Toolchain:
+Observed result:
+Failure trace or artifact:
+Reviewer:
+Date:
+```
+
+表格保留原始测试设计与验收编号；实际执行结论以第 9 节记录为准。未配置外部 ERC-20 地址的测试必须保留为 skipped，不能写成通过。
+
+## 5. 关键用例矩阵
+
+| 编号 | 类型 | 前置条件 | 操作 | 预期结果 | 不变量 | 优先级 | 结果 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| T-01 | 单元/集成 | Active，ETH policy 已配置 | 通过 Account canonical single call 转 ETH | Hook 通过，目标收到 ETH，计数更新 | INV-01/03 | P0 | 已验证 |
+| T-02 | UserOp E2E | 本地 `MockEntryPoint`、本账户和有效 Owner 签名 | `handleOps` 执行受支持 ETH 转账 | 验证和 Hook 均通过，UserOp 成功 | INV-01 | P0 | 本地替身链路已验证；真实 EntryPoint 见 Fork，当前未通过 |
+| T-03 | 失败路径 | Active | 发送 delegatecall mode | 在目标调用前 revert `UnsupportedExecutionMode` | INV-12 | P0 | 已验证 |
+| T-04 | 失败路径 | Active | 发送 staticcall、try-mode 或未知 mode | revert，不改变规则/计数 | INV-12 | P0 | 已验证 |
+| T-05 | 入口覆盖 | Active | 通过 `executeUserOp`、普通 execute、未安装 Executor 分别调用 | 受支持路径统一进 Hook；未授权入口失败 | INV-01/06 | P0 | 已验证 |
+| T-06 | 单元 | denylist target=true | 转 ETH 或 ERC-20 至 denylist 地址 | `BlacklistedTarget`（兼容 Error 名称），目标未被调用 | INV-02 | P0 | 已验证 |
+| T-07 | 单元/边界 | maxSingle=n | amount=n 成功，n+1 失败 | 单笔边界严格按 raw unit | INV-03 | P0 | 已验证 |
+| T-08 | 单元/时间 | window limit/count 已部分使用 | 达到 limit 前后分别交易；跨窗口交易 | 额度/次数边界准确，跨窗重置 | INV-03 | P0 | 已验证 |
+| T-09 | Fuzz | 随机 batch、token、selector、长度 | 构造任意混合 calldata | 只能接受枚举形状；不合法输入 fail-closed | INV-02/03/12 | P0 | 已验证 |
+| T-10 | 权限 | Hook installed，Active | Owner 调用普通 uninstall Hook | revert `The protected hook cannot be uninstalled` | INV-05 | P0 | 已验证 |
+| T-11 | 集成/攻击路径 | Active | Owner UserOp 自调用 uninstall/config/execute | 不能绕过受保护 Hook | INV-05/07 | P0 | 已验证 |
+| T-12 | 权限 | 无 Executor 安装，或 Executor 未登记 | 直接调用 `executeFromExecutor`；安装真实 Executor 后分别执行普通资产调用、账户 self-call 和治理调用 | 未登记时 revert `UnsupportedExecutor`；普通合规调用进入 Hook；self-call 及治理调用 revert `ExecutorCannotCallAccount` | INV-05/06/07 | P0 | 已验证 |
+| T-13 | 状态机 | Active | Owner initiate，等待期未到，尝试转账和 complete | 转账仍受 Hook；complete 失败 | INV-08/09 | P0 | 已验证 |
+| T-14 | 状态机/边界 | Pending | `timestamp = redeemAfter-1`、`= redeemAfter`、mature | 前者失败，等于边界可成熟 | INV-08/09 | P0 | 已验证 |
+| T-15 | 攻击者模型 | Owner key assumed compromised | 攻击者 initiate，等待期内尝试 bypass，期后 complete | 等待期内不能旁路；期后按设计可完成 | INV-08/15 | P0 | 已验证 |
+| T-16 | 权限 | 任意 caller | 调用治理、规则、资产执行入口；分别覆盖 Owner、PolicyAdmin、EntryPoint、self | 只有规定角色成功；PolicyAdmin 不能直接执行资产 | INV-04/06/10 | P0 | 已验证 |
+| T-17 | 恶意模块 | 恶意 onInstall/onUninstall/reentrant module | 安装/卸载/回调期间重入 | 无权限提升；失败整体回滚 | INV-04/11 | P0 | 已验证 |
+| T-18 | 重入 | 恶意 Hook/Token/Target | 在 preCheck、token transfer、target fallback 中回入 | caller/selector 授权阻断或明确失败；状态不破坏 | INV-04/11 | P0 | 已验证 |
+| T-19 | 配置 | PolicyAdmin 有效，policyDelay>0 | queue 后早执行、到期执行、取消和重复执行 | 早执行失败；到期一次生效；重复执行失败；旧策略不中断 | INV-10 | P1 | 已验证 |
+| T-20 | 失败回滚 | 目标 call 将 revert | 先触发计数更新再让目标失败 | 整个 tx revert，计数恢复原值 | INV-13 | P0 | 已验证 |
+| T-21 | Token 边界 | 非标准/fee-on-transfer/rebase/mock callback token | 尝试 transfer/回调/伪造 return | 不在支持范围或明确失败；不写入错误计数 | INV-03/13 | P1 | 部分验证 |
+| T-22 | 依赖故障 | EntryPoint/Bundler/PolicyAdmin 不可用的模拟 | 观察失败和恢复路径 | 只影响可用性，不改变安全状态；Owner 赎回语义可解释 | INV-15 | P1 | 待验证 |
+| T-23 | Invariant/Fuzz | 随机金额、时间、状态、操作序列 | 执行任意合法/非法序列 | INV-01–15 始终成立或操作明确失败 | 全部 | P0 | 已验证 |
+| T-24 | 构建/存储 | 固定 toolchain 和依赖 | 生成 bytecode/Manifest，重复构建并运行跨账户 storage isolation | 状态归属、account mapping 隔离、hash、编译参数和版本可复现 | INV-14 | P0 | 部分验证 |
+| T-25 | Gas | 合法 single/batch 与 Hook 开关基线 | 使用 `forge test --gas-report` 或等价命令 | 记录实测 gas 和环境，不预设目标 | N/A | P2 | 部分验证 |
+| T-26 | 测试网 | 已有 Manifest、部署地址和监控 | 部署、配置、违规交易、赎回流程 | 记录 tx hash、链、时间、事件和回滚结果 | A-05 | P1 | 未执行 |
+| T-27 | 构造器/部署配置 | 零地址、EOA、普通合约、canonical EntryPoint | 部署 Account、Factory，并运行部署/Fork 配置校验 | 只有 canonical v0.7 地址且存在链上代码时成功 | INV-16 | P0 | 单元已验证；本次 Fork 因 RPC 超时未验证，部署脚本需单独 dry-run |
+
+## 6. 单元测试细分
+
+- `ModeDecoder`: 长度、callType、execType、selector、payload 边界。
+- `AssetParser`: ETH value、ERC-20 `transfer` 参数、拒绝 `transferFrom` 和短 calldata。
+- `WindowCounter`: 首次窗口、边界时间、计数/金额溢出、跨窗口重置。
+- `RedemptionStateMachine`: 合法边、重复调用、Pending/Redeemable/ Redeemed 权限。
+- `PolicyDelay`: queue/execute/cancel/repeated execution/effectiveAt；UserOperation nonce 重放由 EntryPoint 测试单独覆盖。
+- `ModuleGuard`: Hook type、重复安装、受保护卸载、回调失败。
+
+组件级补充覆盖：
+
+- `AccountInitialization`: initializer caller、重复初始化、零地址/零延时、Validator/Hook module type、`validatorData` Owner 一致性和回调失败回滚。
+- `EntryPointBinding`: Account/Factory 拒绝零地址、EOA、非 canonical 合约；测试替身只能放置到项目锁定的 canonical 地址，不能放宽生产构造器校验。
+- `OwnerValidator`: 65 字节签名、`v/r/s` 边界、错误账户、错误 digest、共享 Validator 的账户隔离、无效签名返回 `SIG_VALIDATION_FAILED`，以及 Account 对 `validationData` 的原样透传；补充非零 packed validationData（含 validAfter/validUntil）的 Account/EntryPoint 集成边界。不在 Validator 中测试 nonce 写入，因为 nonce 由 EntryPoint 管理。
+- `PolicyManagerConfig`: `PolicyInput` 的零额度语义、`windowSeconds` 非零、单笔上限不大于窗口上限、pending 生效时间、取消和重复执行。
+- `DenylistPolicy`: 目标地址与资产地址分别 denylist，queue/execute/cancel 全部走 delay，未配置账户和非 PolicyAdmin 失败。
+- `RiskControlHookContext`: `preCheck` 返回的完整 account/caller/value/mode/executionCalldata/contextHash/bypassed 编码、`postCheck` 的 account 约束和 contextHash 重算，以及篡改上下文失败。
+- `RedemptionState`: `Active -> RedemptionPending -> Redeemable -> Redeemed`、Pending 取消、边界时间、公开 mature、Owner-only complete，以及 Redeemed 后 Hook 旁路但不卸载。
+- `StorageIsolation`: 部署两个账户，验证账户字段、共享 Validator/Hook/PolicyManager/策略 mapping 和赎回状态互不串读；扫描源码确认没有自定义 storage slot、ERC-7201 注释或 project-authored assembly。
+
+## 7. 不变量与用例映射
+
+| 不变量 | 直接用例 | 还需的集成证据 |
+| --- | --- | --- |
+| INV-01/06/07 | T-01、T-02、T-05、T-11、T-12 | EntryPoint `handleOps`、direct owner、account self-call、Executor selector 覆盖 |
+| INV-02/03/12 | T-03、T-04、T-06–T-09、T-21 | 单笔与 batch 的每子调用解析、未知 mode/selector fail-closed |
+| INV-04/05/11 | T-10、T-11、T-17、T-18 | 初始化/卸载回调重入、Hook 永久拒绝卸载、模块表前后状态 |
+| INV-08/09/15 | T-13–T-15、T-22 | 时间推进、事件顺序、Owner key compromised 模型 |
+| INV-10 | T-19 | PolicyAdmin 与 Account Owner 角色不能互相替代 |
+| INV-13/14 | T-20、T-23、T-24 | 失败回滚、普通 storage、跨账户隔离 |
+
+## 8. 端到端验收顺序
+
+1. 先跑 T-24，确认编译/依赖/Manifest，再跑单元。
+2. 再跑 T-01–T-12 的正常/负向路径。
+3. 再跑 T-13–T-23 状态机、恶意合约和 invariant。
+4. 最后跑 T-25/T-26；实际 gas、测试网 tx hash 和失败记录写回项目资料。
+
+## 9. 最近一次实际验证记录
+
+验证日期：2026-12-17（Asia/Shanghai）；本次文档一致性审查使用同一源码基线。
+
+| 命令/范围 | 实际结果 |
+| --- | --- |
+| `forge fmt --check` | 失败；`test/fixtures/BaseTest.sol:36` 存在已有行尾空格。本次任务只修改 Markdown，未修复该测试文件 |
+| `forge build` | 通过，Solidity `0.8.27`；无 Solidity 编译错误，仅有本机 Foundry signature cache 写入权限警告 |
+| `forge test --no-match-path 'test/fork/**'` | 135 passed、0 failed、0 skipped；包含 Handler 无静默 catch、赎回状态模型、三类 Batch 子调用回滚、Hook contextHash 篡改和恶意 Token 回调测试；Invariant 输出的预期无效操作 revert 保留在 Foundry 统计中 |
+| `forge test --match-path 'test/fork/*.t.sol'` | 0 passed、13 failed、0 skipped；13 个用例均在 `vm.createSelectFork` 连接 Mainnet RPC 时因网络连接超时失败，属于 Fork 环境不可用，不应改写为测试通过或静默跳过 |
+| `forge coverage --report summary --no-match-path 'test/fork/**'` | 历史记录为 130 passed、0 failed、0 skipped；全仓库汇总为 68.28% lines、64.30% statements、56.62% branches、81.93% functions；本次未重跑，该汇总包含测试夹具和脚本，且存在 coverage anchor warning，不等同于 `src/` 专项指标 |
+| `forge snapshot` | 历史记录为 143 passed；本次专项未重跑 snapshot，历史 gas 数值不作为本次变更后的基线 |
+| Sepolia Fork，区块 `12337888`（历史记录） | 7 passed、0 failed、1 skipped；EntryPoint、账户部署、UserOperation、模块生命周期、风控、赎回和多账户隔离通过；真实 ERC-20 当时因地址未配置跳过 |
+| Mainnet Fork，区块 `26630584` | 历史记录为 13 passed；本次运行因 RPC 连接超时未完成，不能视为本次回归通过 |
+| Sepolia `DeployAll` dry-run | 通过，chain id `11155111`，未使用 `--broadcast`，未产生真实链上部署 |
+
+Fork 测试默认选择 Sepolia；通过 `AA_WALLET_FORK_NETWORK=mainnet` 可独立选择 Mainnet。测试代码不读取 `PRIVATE_KEY`，只读取 RPC、固定区块、EntryPoint 和可选 ERC-20 配置。当前 Mainnet Fork 没有完成 RPC 连接，因此真实 EntryPoint、真实 ERC-20 和链上区块状态仍未获得本次回归证据；重新运行时必须区分测试失败、环境连接失败、跳过和未执行。
+
+## 10. 禁止的测试表述
+
+不得把“计划测试”“本地部署成功”“依赖有审计”写成“本项目安全通过”。不得以覆盖率、gas 或单个成功交易替代不变量验证。任何未支持资产或入口必须在测试报告中标出“拒绝/不支持”，而不是默认为已覆盖。

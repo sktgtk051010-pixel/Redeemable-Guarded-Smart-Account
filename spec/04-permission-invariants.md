@@ -1,0 +1,70 @@
+# 权限约束与全局不变量
+
+## 1. 适用范围
+
+本文把项目的关键安全性质写成可测试不变量。每项均给出适用条件、信任假设、潜在违反路径、验证方式和测试编号。除非测试实际运行并记录结果，否则只能标记为“待验证”。
+
+## 2. 权限模型
+
+| 主体 | 可做 | 不可做 |
+| --- | --- | --- |
+| Owner | 签名普通 UserOperation；发起/取消/完成赎回；按账户治理规则管理普通模块 | 在赎回完成前直接卸载/替换 RiskControlHook；通过自调用绕过保护 |
+| OwnerValidator | 校验 Owner 签名 | 转移资产、修改规则、改变赎回状态 |
+| PolicyAdmin | 排队、执行、取消延迟后的 PolicyManager 规则 | 资产执行、Owner/Validator/模块治理、赎回 |
+| RiskControlHook | 解析执行上下文；读账户赎回状态；调用 PolicyManager | 资产转移、Owner 管理、安装/卸载模块、直接改账户状态 |
+| Executor | 仅在明确安装并授权时触发受支持执行 | 在未安装/未授权时执行；触发治理；绕过 Hook |
+| EntryPoint | 仅由项目锁定的 canonical v0.7 EntryPoint 调用标准验证/执行入口 | 改写账户内部风控语义；非 canonical 地址不能被绑定 |
+| 任意地址 | 可调用公开查询；可在到期后触发无资产的成熟记录 | 在非 Owner 授权下改变账户安全状态 |
+
+## 3. 不变量清单
+
+| 编号 | 精确表述 | 适用条件 | 信任假设 | 潜在违反路径 | 验证方式 | 测试用例 |
+| --- | --- | --- | --- | --- | --- | --- |
+| INV-01 | 任意受支持资产转出必须先通过与账户绑定的 RiskControlHook；未知或未接入的入口必须失败 | Account 未处于 Redeemed | 账户实现没有隐藏执行入口 | `executeUserOp` 或 Executor 绕过内部 `_executeWithRisk` | 入口覆盖、调用追踪、负向测试 | T-01,T-02,T-05 |
+| INV-02 | denylist 目标或资产的调用在目标调用发生前 revert | Active/Pending/Redeemable | denylist 读取未被篡改 | 只检查 token 而不检查收款人；批量漏项 | 单元 + batch fuzz | T-06,T-09 |
+| INV-03 | 单笔金额、固定窗口金额和次数在同一资产单位下计算，不能因 batch 拆分绕过 | 当前 policy enabled | 时间戳单调且 EVM 算术检查正确 | 整数溢出、不同 decimals、batch 只检查总额或只检查单项 | 边界/fuzz/invariant | T-07,T-08,T-09 |
+| INV-04 | RiskControlHook 与三个策略不具备转移账户资产、修改 Owner、安装或卸载模块的权限 | 所有状态 | 账户没有给模块隐式 self-call 权限 | Hook/Policy 通过回调或账户自调用提升权限 | 权限矩阵、恶意模块、代码审查 | T-17,T-18 |
+| INV-05 | `uninstallModule(TYPE_HOOK, riskHook)` 在 Redeemed 前后均不能通过普通卸载成功 | Hook 已安装 | 账户模块注册表按项目语义执行 | Owner batch/self-call/Executor 调用卸载 | 正常/攻击路径测试 | T-10,T-11,T-12 |
+| INV-06 | 未安装或未授权 Executor 不能调用 `executeFromExecutor` 转移资产；已安装 Executor 也不能执行账户 self-call，且 Redeemed 后完全失效 | 所有状态 | account 的 Executor 入口检查未被升级替换 | 伪造 caller、fallback selector、self-call、Redeemed 后转账 | 角色测试、批量测试和 fuzz sender | T-12,T-16 |
+| INV-07 | 账户治理路径不能把“普通模块操作”变成绕过赎回规则的资产操作；Executor 不得进入账户 self-call | Active/Pending/Redeemable | OwnerValidator 正确识别签名，Executor 入口拒绝账户目标 | self-call 嵌套 `install/uninstall` 或配置执行 | 递归调用、batch 和 selector 测试 | T-11,T-12 |
+| INV-08 | 赎回状态只允许 `Active → Pending → Redeemable → Redeemed`，或 Pending 取消回 Active；Redeemed 不可回退 | 所有时间点 | `block.timestamp` 语义正确 | 重复 initiate、提前 complete、重复 cancel、时间边界 | 状态机模型测试 | T-13,T-14,T-15 |
+| INV-09 | `RedemptionPending` 和 `Redeemable` 期间 RiskControlHook 仍然执行；只有 `Redeemed` 可旁路 | 赎回流程中 | Hook 能可靠读取 account state | 把 Pending 误当旁路、完成函数无 Owner 校验 | 时序 + 事件测试 | T-13,T-14 |
+| INV-10 | PolicyAdmin 更新在 `effectiveAt` 前不能改变生效策略；旧策略持续生效 | PolicyManager 账户已注册 | PolicyAdmin 身份和 delay 存储正确 | 直接写 pending 为 active、时间溢出、配置越权 | 配置状态测试 | T-19 |
+| INV-11 | Hook、Validator 和普通 Executor 之间不存在隐含的权限提升链 | 模块已安装 | 模块回调没有被错误授权 | `onInstall` 回调重入、module type 混用 | 恶意模块集成测试 | T-17,T-18 |
+| INV-12 | 不支持的 execution mode、delegatecall、staticcall、try-mode、未知 selector fail-closed | Active/Pending/Redeemable | mode 解码和 calldata 长度检查正确 | 只检查高位字节、空 calldata、短 ABI | 负向单元 + fuzz | T-03,T-04 |
+| INV-13 | 目标调用失败时，计数/窗口状态不能留下本次失败交易的持久化增量 | 当前 fail-on-error 执行语义 | EVM revert 回滚语义有效 | `try` batch、外部回调捕获错误后继续 | 恶意目标和状态前后比较 | T-20 |
+| INV-14 | 账户、Hook、PolicyManager、策略和 Validator 状态只能由各自拥有者通过指定接口修改；普通 Solidity storage 按合约边界、共享模块按 account key 隔离 | 所有状态 | 状态归属、权限和账户 mapping 一致 | 错误 account key、跨账户读写、代理误用 | storage isolation 行为测试 + 构建产物检查 | T-24 |
+| INV-15 | Owner 私钥失陷时，攻击者可以按设计发起赎回，但不能在等待期内即时旁路 | Owner key compromised model | 时间锁 delay 非零且完成函数有时间检查 | `initiate` 直接设置 Redeemed、时间戳边界错误 | 攻击者模型测试 | T-15,T-22 |
+| INV-16 | Account 和 Factory 只能绑定项目锁定的 canonical ERC-4337 v0.7 EntryPoint，且该地址必须存在合约代码 | 构造和部署 | canonical 地址常量、代码存在性和部署配置一致 | 传入零地址、EOA、普通合约或其他 EntryPoint | 构造器负向测试、部署/Fork 配置校验 | T-27 |
+
+## 4. 源码执行矩阵
+
+下表把抽象不变量落到当前源码的实际检查点。它描述“应验证什么”，不代表测试已经通过。
+
+| 不变量 | 实际强制点 | 主要入口 | 失败信号/状态 | 直接验证 |
+| --- | --- | --- | --- | --- |
+| INV-01 | `GuardedSmartAccount._executeWithRisk` 统一调用绑定 `riskHook` 的 `preCheck`/`postCheck` | `executeUserOp`、`execute`、`executeFromExecutor` | `NotInitialized`、`Unauthorized`、Hook 错误 | T-01,T-02,T-05 |
+| INV-02/03 | `RiskControlHook._checkPolicies`、`PolicyManager.checkBatch` 和三个策略 `check` | single/batch execution | denylist、资产未配置、金额/次数超限 | T-06–T-09 |
+| INV-04/05 | `ModuleLifecycleGuard`、Account caller 检查、受保护 Hook 地址检查、`RiskControlHook.onUninstall` 永久失败 | `installModule`、`uninstallModule` | `Unauthorized`、`The protected hook cannot be uninstalled` | T-10,T-11,T-17 |
+| INV-06 | Account `installed[MODULE_TYPE_EXECUTOR][msg.sender]`、非 Redeemed 状态和 `target != address(this)` 检查 | `executeFromExecutor` | `UnsupportedExecutor`、Executor 状态/账户目标错误 | T-12,T-16 |
+| INV-07 | Hook 仅放行有限治理 selector；Executor 入口额外拒绝所有账户 self-call | self-call execution | `ExecutorCannotCallAccount` | T-11,T-12 |
+| INV-08/09 | Account redemption state machine；Hook 只在紧凑赎回状态 `riskState == Redeemed` 时旁路 | `initiate/cancel/mature/completeRedemption`、执行入口 | 赎回状态和时间锁 `require` 字符串 | T-13–T-15 |
+| INV-10 | PolicyManager 的 `policyAdmin`、pending config、`effectiveAt` | `queue/execute/cancelLimitPolicyUpdate`、denylist 同类接口 | `OnlyPolicyAdmin`、策略延迟/待处理状态 `require` 字符串 | T-19 |
+| INV-11 | Validator/Hook 的 `onInstall` 回调只由 Account 初始化/治理路径触发 | `initialize`、module lifecycle | 回调 revert 时整笔交易回滚 | T-17,T-18 |
+| INV-12 | `ExecutionDecoder.isSupported`、selector/长度解析和 Hook 资产形状校验 | all execution modes | `UnsupportedExecutionMode`、`UnsupportedCallShape` | T-03,T-04,T-09 |
+| INV-13 | EVM 原子回滚覆盖 Hook 计数、目标 call 和 `postCheck` | single/batch target revert | 交易 revert，计数保持原值 | T-20 |
+| INV-14 | Account、Hook、PolicyManager、三个策略和 Validator 通过各自普通 Solidity storage 保存状态；共享模块以 account 一级 key 隔离 | 多合约部署 | 跨账户读取/写入不一致 | T-24 |
+| INV-15 | `redemptionDelay > 0`、`block.timestamp >= redeemAfter`、Owner-only complete | redemption state machine | 等待期内无法进入 `Redeemed` | T-15,T-22 |
+| INV-16 | `EntryPointConfig.requireCanonicalV07` 同时约束 canonical 地址和链上代码 | Account/Factory constructor、DeploymentConfig、ForkFixture | `InvalidEntryPoint` 或部署配置错误 | T-27 |
+
+当前实现的边界也必须写入测试预期：`installModule` 支持 Validator(1)、Executor(2)、Fallback(3) 和受保护 Hook(4)，但 Hook 不能替换或卸载；Factory、PolicyManager 和三个策略是独立部署合约，RedemptionManager/Timelock 与 ModuleLifecycleGuard 是 Account 继承的内部组件，整个系统仍不可升级。
+
+## 5. 验证优先级
+
+P0：INV-01、04、05、08、09、12、16；P1：INV-02、03、06、07、10、13；P2：INV-11、14、15。任何 P0 失败都不得宣称当前工程达到安全交付门槛。
+
+## 6. 当前验证状态与解释边界
+
+当前仓库已完成 `forge build`；`forge fmt --check` 因 `test/fixtures/BaseTest.sol:36` 的已有行尾空格失败；最近一次非 Fork 回归为 135 passed、0 failed、0 skipped。Fork 回归的 13 个用例因 Mainnet RPC 连接超时失败，不能把 EntryPoint/真实 ERC-20 Fork 证据写成通过。测试覆盖核心路径，但尚未覆盖全部 INV-01–INV-16，因此不能从当前测试集推导完整安全结论。
+
+这些不变量只覆盖本项目枚举的账户、入口和资产语义，不覆盖任意 ERC-20、任意模块、任意代理、链下服务或 Owner 私钥安全。它们是验证目标，不是测试尚未运行时的事实结论。

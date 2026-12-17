@@ -1,0 +1,214 @@
+# 系统架构规约
+
+## 1. 适用范围与架构基线
+
+本文定义完整账户系统的组件边界和唯一受保护执行路径。当前仓库采用自包含、与 OpenZeppelin `AccountERC7579Hooked` 语义兼容的账户内核，没有导入 OpenZeppelin 账户实现；这样不会把未安装的第三方 API 描述成已集成能力。EntryPoint 固定 ERC-4337 v0.7，账户和 Factory 构造器要求 canonical 地址及链上代码，部署地址、代码版本和网络仍以 [`./07-storage-version-spec.md`](./07-storage-version-spec.md) 的 Release Manifest 为准。
+
+## 2. 组件边界
+
+| 组件 | 主要职责 | 明确不做 |
+| --- | --- | --- |
+| `GuardedSmartAccount` | EntryPoint 入口、ERC-7579 执行、模块注册、Owner 治理、赎回状态 | 不自行解释签名，不保存策略运行状态 |
+| `GuardedAccountFactory` | CREATE2 部署、canonical EntryPoint/模块绑定和原子初始化 | 不参与已部署账户的日常资产执行 |
+| `OwnerValidator` | 校验 Owner 对 UserOperation 的签名并提供 ERC-1271 查询 | 不执行资产转移，不安装/卸载模块 |
+| `RiskControlHook` | 解析 canonical 执行上下文、治理 selector 白名单、赎回旁路和策略调用 | 不拥有账户资产，不修改 Owner，不安装/卸载模块 |
+| `PolicyManager` | 固定策略编排、账户注册、策略配置延迟和策略状态查询 | 不执行账户资产调用，不改变赎回状态 |
+| `DenylistPolicy` / `AmountLimitPolicy` / `FrequencyLimitPolicy` | 分别处理 denylist、金额和固定窗口次数 | 不拥有账户治理权，只接受 PolicyManager 调用 |
+| `RedemptionManager` / `RedemptionTimelock` | Account 内部逻辑：排队、取消、成熟、完成赎回 | 不依赖 Hook 自愿卸载来完成退出 |
+| `PolicyAdmin` | 排队和执行 PolicyManager 规则变更 | 不得调用账户资产执行或改变赎回状态 |
+| EntryPoint v0.7 | 处理 UserOperation 和费用 | 不替代账户内部资产风控 |
+| Bundler/Paymaster | 链下收集/费用协作（当前工程只作外部依赖） | 不被当作强制安全边界 |
+
+## 3. 分层架构与当前部署关系
+
+```mermaid
+flowchart TB
+    subgraph External[外部基础设施]
+        EP[ERC-4337 v0.7 EntryPoint]
+        BU[Bundler]
+        PM[可选 Paymaster]
+        T[ETH / 配置 ERC-20 / 目标合约]
+    end
+    subgraph AccountLayer[账户层]
+        A[GuardedSmartAccount]
+        G[账户内 ModuleLifecycleGuard]
+        R[账户内 RedemptionManager + Timelock]
+    end
+    subgraph ModuleLayer[模块层]
+        V[OwnerValidator]
+        H[RiskControlHook]
+        P[PolicyManager]
+        BL[DenylistPolicy]
+        AL[AmountLimitPolicy]
+        FL[FrequencyLimitPolicy]
+    end
+    subgraph Shared[接口与库]
+        I[AccountInterfaces]
+        L[ExecutionDecoder]
+    end
+    BU --> EP
+    PM -.费用协作.-> EP
+    EP -->|validateUserOp / execute| A
+    A --> V
+    A --> H
+    H --> P
+    P --> BL
+    P --> AL
+    P --> FL
+    A --> G
+    A --> R
+    A --> L
+    A --> I
+    A --> T
+    H -.只读紧凑 redemption state.-> A
+```
+
+当前实际部署边界包括 `GuardedSmartAccount`、`GuardedAccountFactory`、`OwnerValidator`、`RiskControlHook`、`PolicyManager` 及三个独立策略合约。`ModuleLifecycleGuard`、`RedemptionManager` 和 `RedemptionTimelock` 是由 Account 继承并实际参与执行的内部组件，不作为独立资产控制主体部署。
+
+### 3.1 组件部署关系
+
+1. 部署 `OwnerValidator`、`RiskControlHook` 和 `PolicyManager`；`PolicyManager` 构造函数部署三个独立策略并固定其 PolicyManager 权限。
+2. 部署 `GuardedAccountFactory(entryPoint, validator, riskHook, policyManager)`，Factory 成为新账户 constructor 的唯一 `initializer`。
+3. Factory 使用 CREATE2 部署 `GuardedSmartAccount(entryPoint, factory)`，随后在同一交易中调用 `initialize(owner, policyAdmin, validator, riskHook, policyManager, redemptionDelay, policyDelay, validatorData)`。
+4. Account 先建立自身和赎回状态，再调用 Validator `onInstall` 与 Hook `onInstall`；Hook 注册账户到 PolicyManager，PolicyManager 再初始化三个策略。
+5. 任一初始化回调、策略注册或参数校验失败，整个 CREATE2/初始化交易回滚，不产生可用但未保护的账户。
+
+### 3.2 权限与状态所有权
+
+| 状态/动作 | 权威组件 | 允许写入主体 | 读取主体 |
+|---|---|---|---|
+| Owner、Validator、Hook、PolicyManager、PolicyAdmin | `GuardedSmartAccount` 普通 storage | Factory 初始化；Owner/self 的模块治理 | Account、Hook、查询调用者 |
+| Owner 签名配置 | `OwnerValidator._owners[account]` | 账户调用 `onInstall/onUninstall` | Validator、账户验证路径 |
+| denylist | `DenylistPolicy._denied[account][target]` | PolicyManager 的延迟配置 | DenylistPolicy、Hook、外部查询 |
+| 单笔/窗口金额 | `AmountLimitPolicy._policies[account][asset]` | PolicyManager 到期配置；Hook 链路更新窗口金额 | AmountLimitPolicy、PolicyManager、外部查询 |
+| 窗口次数 | `FrequencyLimitPolicy._policies[account][asset]` | PolicyManager 到期配置；Hook 链路更新次数 | FrequencyLimitPolicy、PolicyManager、外部查询 |
+| PolicyManager pending 配置 | `PolicyManager` 普通 struct/mapping | PolicyAdmin 排队/执行/取消 | PolicyManager、Hook、外部查询 |
+| 赎回状态和时间戳 | `RedemptionManager` 继承字段 | Owner/账户自身；成熟函数可由任意地址触发 | Account、RiskControlHook、外部查询 |
+| 模块安装/卸载标记 | `GuardedSmartAccount._installed` | Owner 或账户自身 self-call | Account、外部查询 |
+
+## 4. 核心调用关系与保护入口
+
+| 入口 | 真实函数 | caller 约束 | 风控路径 |
+|---|---|---|---|
+| ERC-4337 验证 | `validateUserOp` | 仅 `entryPoint` | OwnerValidator 校验签名；不执行资产调用 |
+| 标准执行 | `execute` | EntryPoint、Owner 或账户自身 | `_executeWithRisk` → Hook → target call |
+| 可选 UserOp 执行 | `executeUserOp` | 仅 `entryPoint` | 解码 `execute` calldata 后进入同一 `_executeWithRisk` |
+| ERC-7579 Executor 入口 | `executeFromExecutor` | 仅已安装且未进入 Redeemed 的 Executor | Account 可经 Owner/self 安装 Executor；未授权、账户 self-call 或 Redeemed 状态立即失败；普通操作仍必须进入 Hook |
+| 普通治理 | `installModule`/`uninstallModule` | Owner 或账户自身 | self-call 只允许 Hook 白名单中的治理 selector；Hook 不能被卸载 |
+| 赎回治理 | `initiate/cancel/completeRedemption` | Owner 或账户自身；`mature` 可公开 | 状态机改变后由 Hook 读取紧凑赎回状态 `riskState` |
+
+账户没有 fallback 资产执行入口，未知 selector 不能被转发。资产调用仅支持直接 ETH call 和已配置 ERC-20 `transfer(address,uint256)`。
+
+## 5. 结构图
+
+```mermaid
+flowchart LR
+    O[Owner signer] --> V[OwnerValidator<br/>module type 1]
+    B[Bundler] --> EP[EntryPoint v0.7]
+    EP --> A[GuardedSmartAccount]
+    A --> V
+    A --> H[RiskControlHook<br/>module type 4]
+    H --> PM[PolicyManager]
+    PM --> P1[DenylistPolicy]
+    PM --> P2[AmountLimitPolicy]
+    PM --> P3[FrequencyLimitPolicy]
+    PA[PolicyAdmin] --> PM
+    A --> G[RedemptionManager<br/>account-internal]
+    A --> X[Supported target/token]
+    H -.read redemption status.-> A
+    H -.reject unknown/delegatecall.-> A
+```
+
+`RiskControlHook` 可以读取账户的赎回状态，但没有写入账户状态的权限；账户只在完成时间锁赎回时改变状态。图中的 PolicyAdmin 仅通过 PolicyManager 规则变更接口影响策略存储，不获得执行入口。
+
+## 6. UserOperation 完整执行时序
+
+```mermaid
+sequenceDiagram
+    participant S as Owner
+    participant B as Bundler
+    participant E as EntryPoint v0.7
+    participant A as Account
+    participant V as OwnerValidator
+    participant H as RiskControlHook
+    participant PM as PolicyManager
+    participant T as Token/Target
+
+    S->>B: sign PackedUserOperation
+    B->>E: handleOps
+    E->>A: validateUserOp
+    A->>V: validate signature/hash
+    V-->>A: validationData
+    A-->>E: validation result + prefund
+    E->>A: executeUserOp / canonical execute
+    A->>H: preCheck(sender, value, encoded mode/calls)
+    H->>A: read Active/Pending/Redeemed state
+    H->>PM: checkBatch(account, caller, value, mode, executions)
+    PM->>PM: Denylist -> Amount -> Frequency
+    H-->>A: hookData, or revert
+    A->>T: single call or fail-on-error batch
+    T-->>A: return data / revert
+    A->>H: postCheck(hookData)
+    H-->>A: account identity check
+    A-->>E: execution result
+```
+
+账户必须让普通 `execute`、`executeUserOp` 和已安装 Executor 入口都调用同一个内部 `_executeWithRisk`。不能仅在前端或某一 ABI 方法上调用 Hook。
+
+## 7. Hook 前置/后置校验
+
+项目适配层将 `mode` 和 `executionCalldata` 编码为单一 canonical context 传入 ERC-7579 `preCheck` 的 `msgData` 参数。RiskControlHook 只解析：
+
+- single call + revert-on-error；
+- batch call + revert-on-error；
+- 每个子调用为直接 ETH 转账，或指向已配置 token 的 `transfer(address,uint256)`。
+
+以下调用在 `preCheck` 阶段失败：staticcall、delegatecall、try-mode、未知 mode、未知 selector、`transferFrom`、任意聚合器/回调 token、未配置 token、非白名单账户自调用和不满足 denylist/额度/窗口的调用。账户自身的 `initiate/cancel/mature/completeRedemption`、`installModule` 和 `uninstallModule` selector 可以作为治理 self-call 进入账户自己的权限检查；这不等同于允许任意 self-call。当前批量执行是 fail-on-error，Hook 按子调用顺序检查并更新计数，任何后续失败都会使整个交易和前置状态回滚，`postCheck` 不承担部分成功补偿。
+
+实现细节需要区分两种 `value`：目标子调用的 ETH 数量保存在 `Execution.value` 并用于实际目标调用；当前 Account/Hook 传给 `ExecutionDecoder.contextFor` 的 `value` 是外层账户调用的 `msg.value`，写入 `RiskContext.value`。目前三个内置策略不读取该字段，因此尚未形成已确认的限额绕过，但后续扩展策略前必须统一这一定义并增加回归测试。
+
+## 8. 风控规则配置流程
+
+1. `PolicyAdmin` 读取当前限额策略并提交 `queueLimitPolicyUpdate(account, asset, input)`。
+2. PolicyManager 保存 pending policy 和 `effectiveAt = block.timestamp + policyDelay`；旧策略继续生效。
+3. 等待期结束后，`executeLimitPolicyUpdate` 使新的金额和频率限额策略生效并发出事件。
+4. 错误或不再需要的 pending 更新可由 PolicyAdmin 取消；取消不改变当前生效策略。
+5. `Redeemed` 后 RiskControlHook 逻辑旁路；策略配置接口仍可查询/更新，但不再产生受保护资产约束，配置变更不能被表述为继续提供风控。
+
+策略变更不会直接改变 Owner、模块注册表或赎回状态。推荐部署中 Owner 与 PolicyAdmin 使用不同地址，并分别交由独立多签控制；本项目只接收这两个地址并执行权限隔离，不内置多签合约。若二者相同，必须在部署清单中标记为弱化信任配置。
+
+## 9. 赎回状态转换
+
+```mermaid
+stateDiagram-v2
+    [*] --> Active
+    Active --> RedemptionPending: Owner initiateRedemption
+    RedemptionPending --> Active: Owner cancelRedemption
+    RedemptionPending --> Redeemable: permissionless mature after delay
+    Redeemable --> Redeemed: Owner completeRedemption
+    RedemptionPending --> Redeemed: complete calls mature internally when due
+    Redeemed --> Redeemed: transfers bypass RiskControlHook
+    Active --> Active: rejected duplicate initiation
+    Redeemed --> Redeemed: cancel/re-init rejected
+```
+
+`Redeemable` 可以通过显式 `matureRedemption()` 落盘，也可以由 `completeRedemption()` 在达到时间后先内部成熟再完成。`RedemptionPending` 和 `Redeemable` 期间风控仍然强制；只有 `Redeemed` 允许旁路。时间戳使用 `block.timestamp`，边界为 `block.timestamp >= redeemAfter`。
+
+## 10. 模块卸载路径
+
+普通 `uninstallModule` 对 `RiskControlHook` 永久拒绝；不能通过 Owner 的普通 UserOperation、自调用、batch 或 Executor 触发卸载来解除风控。赎回完成不调用 `onUninstall`，而是把账户状态置为 `Redeemed`，RiskControlHook 继续存在但在读取状态后逻辑旁路。这样退出不依赖不可信 Hook 配合。
+
+## 11. 数据流、状态流与信任边界
+
+- **签名数据流**：Owner → UserOperation → EntryPoint → OwnerValidator；签名不直接授予 RiskControlHook 或策略权限。
+- **执行数据流**：Account 生成 canonical context → RiskControlHook 解析 → PolicyManager → 三个策略 → 目标/Token call；目标不会直接调用策略模块。
+- **状态流**：PolicyAdmin 更新 PolicyManager pending/effective policy；Owner 更新账户 redemption state；金额和次数计数器由独立策略在 Hook 链路中更新。
+- **边界**：EntryPoint 是版本化外部单例；Token 是不可信外部合约；Hook 是受账户调用但仍可能恶意/失效的外部模块；Owner 是高权限主体；Bundler/Paymaster 不在链上资产授权边界内。
+
+## 12. 失败处理
+
+- 验证失败、Hook revert、未知调用或目标调用失败 → 整个 UserOperation 执行失败。
+- PolicyAdmin 早于 `effectiveAt` 执行 → revert，旧策略保持。
+- `onInstall`/任何模块回调失败 → 安装/生命周期操作 revert。
+- Hook 永久拒绝服务 → 赎回仍可由 Owner 排队并在等待期后完成；若 Owner 不可用，则当前工程没有独立恢复主体。
+- EntryPoint/Bundler 不可用 → 影响可用性，不改变链上状态和安全不变量。

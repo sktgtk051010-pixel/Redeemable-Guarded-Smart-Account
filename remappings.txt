@@ -1,0 +1,7 @@
+@openzeppelin/=lib/erc7579-implementation/node_modules/@openzeppelin/
+account-abstraction/=lib/account-abstraction/contracts/
+ds-test/=lib/erc7579-implementation/node_modules/ds-test/src/
+erc7579-implementation/=lib/erc7579-implementation/src/
+forge-std/=lib/forge-std/src/
+sentinellist/=lib/erc7579-implementation/node_modules/@rhinestone/sentinellist/src/
+solady/=lib/erc7579-implementation/node_modules/solady/src/

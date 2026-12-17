@@ -1,0 +1,242 @@
+# 模块与接口规约
+
+## 1. 状态与命名约定
+
+本文定义接口级规约并标注当前 `src/` 的实现归属。下列 Solidity 片段与当前源码保持一致；源码已经通过 `forge build`，本地动态安全测试已覆盖 Executor self-call 和 Redeemed 状态边界。所有名称必须与 [`./04-permission-invariants.md`](./04-permission-invariants.md)、[`./08-test-plan.md`](./08-test-plan.md) 保持一致。
+
+模块类型沿用 ERC-7579：Validator `1`、Executor `2`、Fallback `3`、Hook `4`。
+
+## 2. `GuardedSmartAccount`
+
+### 2.1 职责与权限
+
+- 只接受项目锁定的 ERC-4337 v0.7 canonical EntryPoint 的验证/执行调用；构造器同时要求该地址存在合约代码。
+- 实现 ERC-7579 兼容的 execution mode 和模块查询/生命周期接口。
+- 保存 Owner、PolicyAdmin、受保护 RiskControlHook、PolicyManager、模块注册和赎回绑定。
+- 只有 Owner 验证过的治理调用能安装普通模块、修改账户治理参数或操作赎回；RiskControlHook 不能调用这些方法获得权限。
+- 只允许 EntryPoint、Owner/账户自身的授权路径和明确已安装的 Executor 进入资产执行；Executor 只能执行经过 RiskControlHook 和 PolicyManager 检查的普通资产操作，不能调用账户自身的治理接口，且账户进入 `Redeemed` 后 Executor 永久失效。
+
+### 2.2 关键接口
+
+```solidity
+function initialize(
+    address owner,
+    address policyAdmin,
+    address validator,
+    address riskHook,
+    address policyManager,
+    uint64 redemptionDelay,
+    uint64 policyDelay,
+    bytes calldata validatorData
+) external;
+
+function validateUserOp(
+    PackedUserOperation calldata userOp,
+    bytes32 userOpHash,
+    uint256 missingAccountFunds
+) external returns (uint256 validationData);
+
+function execute(bytes32 mode, bytes calldata executionCalldata) external payable;
+function executeUserOp(PackedUserOperation calldata userOp, bytes32 userOpHash) external payable;
+function executeFromExecutor(bytes32 mode, bytes calldata executionCalldata)
+    external payable returns (bytes[] memory returnData);
+
+function installModule(uint256 moduleTypeId, address module, bytes calldata initData) external;
+function uninstallModule(uint256 moduleTypeId, address module, bytes calldata deInitData) external;
+
+function initiateRedemption() external;
+function cancelRedemption() external;
+function matureRedemption() external;
+function completeRedemption() external;
+function redemptionState() external view returns (RedemptionState state, uint64 redeemAfter);
+function riskState() external view returns (uint8 redemptionStateCode);
+function isRiskBypassed() external view returns (bool);
+```
+
+`initialize` 只能由 constructor 指定的 `initializer` 调用；`validatorData` 为空时由账户编码当前 Owner，非空时必须编码同一 Owner。当前 `GuardedAccountFactory` 通过 CREATE2 部署账户并作为 initializer，在同一交易完成初始化；账户和策略模块没有升级入口。
+
+### 2.3 触发条件与状态变化
+
+| 操作 | 授权 | 成功时状态变化 | 失败条件 |
+| --- | --- | --- | --- |
+| `initialize` | 仅 Factory initializer | 写入 Owner、Validator、Hook、PolicyManager、PolicyAdmin 和延时 | 零地址、重复初始化、延时为零、模块类型不符或策略注册失败 |
+| `execute` | EntryPoint/账户内部授权 | 由 Hook 先校验，再执行目标调用 | 未授权 caller、不支持 mode、Hook/目标失败 |
+| `executeFromExecutor` | 已安装的 Executor | 仅允许非账户目标的普通资产操作；由 Hook 和 PolicyManager 校验 | 未安装、账户 self-call、账户已 Redeemed、mode/策略/目标失败 |
+| `installModule` | Owner 或账户自身 | 允许 Validator/Executor/Fallback；Hook 只能是初始化时绑定的实例 | 类型不支持、重复安装、替换受保护 Hook、回调失败 |
+| `uninstallModule` | Owner 或账户自身 | 可移除已安装的非受保护 Validator、Executor 或 Fallback | Hook 永久受保护、模块不存在、回调失败 |
+| `initiateRedemption` | Owner | Active → Pending，记录 `redeemAfter` | 非 Active、延时溢出或时间参数非法 |
+| `cancelRedemption` | Owner | Pending → Active | 非 Pending 或已成熟 |
+| `matureRedemption` | 任意外部 caller | Pending → Redeemable（仅到期） | 未到期、非 Pending |
+| `completeRedemption` | Owner | 到期时先将 Pending 推进为 Redeemable，再转为 Redeemed | 未到期、已 Redeemed、Owner 无效 |
+
+### 2.4 赎回语义
+
+`RedemptionState` 枚举固定为 `Active`、`RedemptionPending`、`Redeemable`、`Redeemed`。`redeemAfter` 只在 Pending/Redeemable 有意义；`Redeemed` 后不可回到 Active。`completeRedemption` 采用逻辑旁路：如果当前为已到期的 Pending，函数先在同一交易内记录 Redeemable 事件，再将状态推进为 `Redeemed`；它不调用 RiskControlHook 的 `onUninstall`，Hook 在 `preCheck` 读取该状态后返回允许。当前实现不提供重新启用保护的接口，避免产生第二套时间锁语义。
+
+### 2.5 事件
+
+```text
+AccountInitialized(account, owner, validator, riskHook, policyManager, policyAdmin)
+ModuleInstalled(moduleTypeId, module)
+RedemptionInitiated(redeemAfter)
+RedemptionCancelled()
+RedemptionMatured(redeemAfter)
+RedemptionCompleted()
+ModuleUninstalled(moduleTypeId, module)
+```
+
+## 3. `OwnerValidator`（模块类型 1）
+
+职责是验证 Owner 对 UserOperation hash 的签名；账户治理调用若通过 UserOperation 进入，也通过同一签名验证链获得授权。它保存每个账户的 Owner/签名配置（若设计采用共享 Validator，则按账户隔离），不持有资产、不调用目标、不修改 RiskControlHook 或 PolicyManager 规则。
+
+失败条件：`userOp.sender` 不是当前账户、账户没有正确安装该 Validator，或发生无法继续验证的结构性错误。签名有效时 OwnerValidator 返回 `0`；签名不匹配时返回 ERC-4337 `SIG_VALIDATION_FAILED`（`1`），由 EntryPoint v0.7 解释并拒绝 UserOperation；签名长度/编码错误仍可由 Validator 直接 revert。nonce 唯一性由 ERC-4337 EntryPoint 负责；测试必须覆盖无效签名、错误账户和 EntryPoint nonce 重放。Account 将 Validator 返回的 `validationData` 原样返回给 EntryPoint v0.7，不在 Account 层把所有非零值统一解释为失败。
+
+## 4. `RiskControlHook`（模块类型 4）
+
+### 4.1 职责与权限
+
+RiskControlHook 由账户在执行前/后调用。它读取账户赎回状态，将可识别的执行上下文转发给 PolicyManager，并允许有限的账户治理 self-call；它不得：
+
+- 调用账户的资产执行函数；
+- 修改 Owner、Validator、模块注册表或赎回状态；
+- 作为独立入口转移 Hook 自己或账户资产；
+- 安装、卸载或替换任何模块。
+
+### 4.2 关键接口
+
+```solidity
+function onInstall(bytes calldata data) external;
+function onUninstall(bytes calldata data) external;
+function isModuleType(uint256 moduleTypeId) external pure returns (bool);
+function preCheck(address msgSender, uint256 value, bytes calldata msgData)
+    external returns (bytes memory hookData);
+function postCheck(bytes calldata hookData) external;
+
+function policyManagerOf(address account) external view returns (address);
+function isInitialized(address account) external view returns (bool);
+function isGovernanceCall(address account, bytes calldata callData) external pure returns (bool);
+```
+
+当前 `RiskControlHook.onUninstall` 始终以 `require` 字符串 `The protected hook cannot be uninstalled` 失败；账户也在 `uninstallModule` 层拒绝该路径。赎回完成只改变账户状态，不调用 Hook 卸载回调。策略配置由独立 `PolicyManager` 管理，Hook 不持有 PolicyAdmin 权限。
+
+### 4.3 风控规则
+
+**Policy 检查顺序**：先检查账户是否已进入 `Redeemed`；若未旁路，先由 `ExecutionDecoder` 解析并验证调用形状，再按 Denylist → Amount → Frequency 顺序检查目标/资产/收款方、单笔与窗口金额、窗口次数。任一失败立即 revert。denylist 的新增、移除也必须走与 AmountPolicy 相同的延迟配置流程；不存在即时 `setDenylisted` 旁路。
+
+**单笔和计量单位**：ETH 使用 `address(0)` 作为 asset，金额为 wei；ERC-20 使用 token 合约地址作为 asset，金额为 token 最小单位原始整数，不读取 decimals、不做美元换算、不做四舍五入。单笔额度 `maxSingleAmount == 0` 表示该资产禁止外流，而不是无限额度。
+
+**固定窗口**：AmountPolicy 为每个 `account + asset` 保存 `windowStart` 和 `spentInWindow`；FrequencyPolicy 为每个 `account + asset` 保存独立的 `windowStart` 和 `txCount`。当 `block.timestamp >= windowStart + windowSeconds` 时，对应策略的下一笔交易将窗口起点重置为当前时间并清零对应累计值；不使用滑动窗口。`maxTxCount == 0` 或 `maxWindowAmount == 0` 时，该资产禁止相应外流。
+
+**批量**：账户按 `Execution[]` 顺序调用 Hook 解析每个子调用；Hook 对每个资产逐项检查并更新固定窗口计数。该实现不提供独立的预扫描/汇总阶段，但交易具有原子性：任一子调用或后续检查失败，整个账户执行 revert，之前的计数更新随交易回滚。批量仍是 fail-on-error。
+
+**不支持**：`transferFrom`、approve 后再由未知合约拉取、ERC-777/带回调 token、fee-on-transfer 语义、rebasing token、NFT、DEX/Bridge/Router、任意外部 calldata、delegatecall、staticcall、try-mode 和未知 selector。
+
+### 4.4 自定义错误
+
+当前源码采用混合错误风格：通用错误集中在 `CommonErrors`，账户、Hook、PolicyManager、策略和 `ExecutionDecoder` 还分别声明本地 Custom Error；部分配置延迟、模块保护和赎回状态条件仍使用就地 `require + 英文字符串`。以下是当前源码中与本规约最相关的代表性错误，而不是完整 ABI 清单：
+
+```text
+CommonErrors.AlreadyInitialized(address account)
+CommonErrors.InvalidInitializationData()
+CommonErrors.NotInitialized(address account)
+CommonErrors.Unauthorized(address caller)
+PolicyManager.OnlyPolicyAdmin()
+AmountLimitPolicy.OnlyPolicyManager()
+DenylistPolicy.BlacklistedTarget(address target)
+DenylistPolicy.BlacklistedRecipient(address recipient)
+DenylistPolicy.BlacklistedAsset(address asset)
+ExecutionDecoder.UnsupportedExecutionMode(bytes32 mode)
+ExecutionDecoder.UnsupportedCallShape(bytes4 selector)
+AmountLimitPolicy.PolicyMissing(address asset)
+AmountLimitPolicy.SingleLimitExceeded(address asset, uint256 amount, uint256 limit)
+AmountLimitPolicy.WindowAmountExceeded(address asset, uint256 nextAmount, uint256 limit)
+FrequencyLimitPolicy.WindowCountExceeded(address asset, uint256 nextCount, uint256 limit)
+PolicyManager.InvalidHookContext()
+```
+
+`Blacklisted*` 是为保持既有 ABI 兼容而保留的错误名称；新代码中的策略模块统一称为 `DenylistPolicy`。账户绑定、策略延迟/待处理状态、受保护 Hook 安装/卸载和赎回状态机等特殊条件使用就地 `require + 英文字符串`，例如 `Policy update delay has not elapsed`、`The protected hook cannot be uninstalled` 和 `Redemption timelock has not matured`。
+
+## 5. `PolicyManager` 与独立策略模块
+
+`PolicyManager` 是固定组合的策略编排组件，保存每个账户的 PolicyAdmin、policy delay、初始化标记和 pending 配置；它不在账户配置中单独保存 Hook 地址，`hookOf(account)` 对已注册账户返回构造时固定的 `trustedHook`。它只接受该共享 Hook 进行策略检查，只接受对应 PolicyAdmin 排队/执行/取消配置。构造时部署并固定 `DenylistPolicy`、`AmountLimitPolicy` 和 `FrequencyLimitPolicy`，不提供运行时替换策略实现的入口。
+
+账户注册是一次性绑定流程，当前不提供 `unregisterAccount`。Hook 不能通过 ERC-7579 卸载路径移除；账户完成赎回后采用 Risk Hook 的逻辑旁路，不删除 PolicyManager 或策略合约中的账户策略状态。
+
+```solidity
+function registerAccount(address account, address policyAdmin, uint64 policyDelay) external;
+function checkBatch(
+    address account,
+    address caller,
+    uint256 value,
+    bytes32 mode,
+    Execution[] calldata executions
+) external;
+function queueLimitPolicyUpdate(address account, address asset, PolicyInput calldata input) external;
+function executeLimitPolicyUpdate(address account, address asset) external;
+function cancelLimitPolicyUpdate(address account, address asset) external;
+function queueDenylistPolicyUpdate(address account, address target, bool denied) external;
+function executeDenylistPolicyUpdate(address account, address target) external;
+function cancelDenylistPolicyUpdate(address account, address target) external;
+```
+
+策略模块边界：
+
+- `DenylistPolicy` 只维护账户/目标 denylist，并检查 target、asset 和 recipient。
+- `AmountLimitPolicy` 只维护 raw-unit 单笔与窗口金额，并在每个执行上下文中原子更新窗口金额。
+- `FrequencyLimitPolicy` 只维护 raw-unit 固定窗口次数，并在每个执行上下文中原子更新次数。
+- 三个策略均只接受 PolicyManager 调用；PolicyManager 的批量检查按 Denylist → Amount → Frequency 顺序执行，任一失败使整笔交易回滚。
+
+## 6. `AmountPolicy` 数据结构
+
+```text
+enabled             bool
+maxSingleAmount     uint128
+maxWindowAmount     uint128
+windowSeconds       uint32
+windowStart         uint64
+spentInWindow       uint128
+```
+
+配置接口使用不包含运行时计数的输入结构：
+
+```text
+PolicyInput {
+  enabled             bool
+  maxSingleAmount     uint128
+  maxWindowAmount     uint128
+  maxTxCount          uint32
+  windowSeconds       uint32
+}
+```
+
+实现必须对窄整数转换做显式范围检查；溢出和零 `windowSeconds` 必须失败。`address(0)` 是 ETH 资产标识，非零地址按 ERC-20 token 地址解释；当前源码不验证 token 地址是否有代码，具体外部调用失败仍由目标合约决定。`maxSingleAmount`、`maxWindowAmount` 或 `maxTxCount` 为零时，策略可以配置但相应资产外流会被拒绝；这与“零额度表示禁止”一致。
+
+## 7. 接口级安全约束
+
+1. 所有外部状态改变函数必须有显式 caller 检查，或在规约中明确标注为 permissionless（当前仅 `matureRedemption` 属于公开成熟记录入口），不依赖“只有前端会调用”。
+2. Hook 的 `preCheck` 不得在调用账户前执行危险状态变更或可重入外部调用。
+3. 目标调用只在 Hook 完成且账户已确认支持该 mode 后发生。
+4. 任何“成功”结论都必须等待测试实际运行；本文件不代表实现已完成。
+
+## 8. 逻辑组件到源码映射
+
+| 逻辑组件 | 当前实现 | 关键接口/函数 | 当前状态 |
+|---|---|---|---|
+| GuardedSmartAccount | `account/GuardedSmartAccount.sol` | `validateUserOp`、`execute`、`executeUserOp`、`executeFromExecutor` | 已实现；非 Fork 回归通过 |
+| GuardedAccountFactory | `account/GuardedAccountFactory.sol` | `createAccount`、`getAddress` | 已实现；非 Fork 回归通过，网络部署另行验证 |
+| AccountExecutionGuard | `account/AccountExecutionGuard.sol` | `_executeWithRisk`、strict ERC-20 return check | 已集成到账户 |
+| PolicyManager | `policies/PolicyManager.sol` | `registerAccount`、`checkBatch`、policy/denylist lifecycle | 已实现；非 Fork 回归通过 |
+| DenylistPolicy | `policies/DenylistPolicy.sol` | `setDenylisted`、`check` | 独立部署并只接受 PolicyManager |
+| AmountLimitPolicy | `policies/AmountLimitPolicy.sol` | `setAmountPolicy`、`amountPolicy`、`check` | 独立部署并维护金额窗口 |
+| FrequencyLimitPolicy | `policies/FrequencyLimitPolicy.sol` | `setFrequencyPolicy`、`frequencyPolicy`、`check` | 独立部署并维护次数窗口 |
+| RedemptionManager/Timelock | `redemption/RedemptionManager.sol` + `RedemptionTimelock.sol` | `initiate/cancel/mature/completeRedemption` | Account 内部继承 |
+| ModuleLifecycleGuard | `governance/ModuleLifecycleGuard.sol` | `installModule`、`uninstallModule` 的内部约束 | Account 实际继承并调用 |
+| Storage ownership | 各业务合约自身 | 普通 Solidity struct/mapping；共享模块以 account 为 key | 已实现，待 storage isolation 行为测试 |
+
+## 9. 失败回滚与跨模块调用
+
+Factory 初始化先写账户状态，再调用 Validator/Hook `onInstall`；Hook 注册 PolicyManager，PolicyManager 再调用三个策略的账户安装回调；任何回调失败都会回滚初始化状态。执行路径先调用 Hook，再由 PolicyManager 按策略顺序检查和更新状态，最后调用目标；目标失败或 `postCheck` 失败时，三个策略的更新随整个交易回滚。PolicyAdmin 的 pending 配置与当前生效配置分离，早于 `effectiveAt` 执行会 revert，旧配置保持有效。
+
+`RiskControlHook.postCheck` 解码 `account`、原始调用者、`value`、`mode` 和执行数据，并重新计算后比较 `contextHash`；同时确认 `account == msg.sender`。它不做外部调用，也不修改计数。不同账户通过 Account、Hook、PolicyManager 和三个策略的账户级 mapping 隔离；不能把一个账户的策略、Owner 或窗口计数解释为另一个账户的状态。
+
+注意：当前 `ExecutionDecoder.contextFor` 将传入的 `value` 写入 `RiskContext.value`；实际调用链由 Account/Hook 传入的是外层账户调用的 `msg.value`，而目标子调用的 ETH 数量存放在 `Execution.value` 并用于目标调用。当前三个策略不读取 `RiskContext.value`，所以本项未形成已确认的限额绕过，但它是源码语义与“每个目标执行的 value”文档描述之间的已知差异，后续若策略使用该字段必须先统一定义并补测试。

@@ -1,0 +1,59 @@
+# 交易支持矩阵
+
+本文只根据当前 `src/`、`test/` 和 `script/` 的实际行为描述能力，不根据 ERC-7579 标准本身推断未实现的功能。
+
+## 1. 判定规则
+
+账户的 canonical execution decoder 只接受两类资产执行：
+
+1. `abi.encodePacked(target, value, bytes(""))` 形式的 ETH 转账；
+2. `target` 为 Token、`value == 0`、calldata 恰好为 `transfer(address,uint256)` ABI 编码且金额非零的 ERC-20 转账。
+
+Batch 使用 `Execution[]` ABI 编码，每个元素都必须满足相同规则。执行采用 fail-on-error 语义：任一目标失败，整笔交易回滚，不提供 try-mode 或部分成功。
+
+## 2. 支持矩阵
+
+| 交易类型 | Account 支持 | Hook 覆盖 | Policy 能识别 | 安全处理方式 | 测试证据 | 当前状态 |
+| --- | --- | --- | --- | --- | --- | --- |
+| ETH 原生转账 | 支持非零目标、空 calldata、正 value | 是 | `NativeTransfer` | denylist、金额和频次检查后执行 | `test/unit/account/GuardedSmartAccount.t.sol`、`test/fuzz/RiskPolicyFuzz.t.sol` | 已支持且已验证 |
+| ERC-20 `transfer` | 只支持严格 68-byte ABI 形状和严格 `bool true` 返回 | 是 | `ERC20Transfer` | Token 地址作为 asset，recipient 和 amount 进入策略 | `test/unit/account/AccountExecutionGuard.t.sol`、`test/integration/PolicyEngineIntegration.t.sol` | 已支持且已验证 |
+| ERC-20 `approve` | 不支持 | 不能进入有效 Policy context | 否 | 非 `transfer` selector 被 `UnsupportedCallShape` 拒绝 | `test/unit/libraries/ExecutionDecoder.t.sol` | 明确拒绝 |
+| ERC-20 `transferFrom` | 不支持 | 不能进入有效 Policy context | 否 | 任意非 `transfer` Token calldata 被拒绝 | `test/unit/libraries/ExecutionDecoder.t.sol` | 明确拒绝 |
+| Batch | 支持 canonical ETH/ERC-20 元素；Owner/账户自身路径可按规约处理治理 self-call | 是 | 逐元素检查；治理元素跳过资产策略 | 成功路径、目标失败、denylist/金额/频次失败和 Executor self-call 均要求整批回滚 | `test/unit/account/GuardedSmartAccount.t.sol`、`test/security/HookBypass.t.sol` | 基础及主要失败路径已验证；真实 EntryPoint Batch 仍需补充 |
+| NFT `transferFrom` | 不支持 | 否 | 否 | selector 不属于 ERC-20 `transfer` | 当前 decoder/负向解析测试 | 暂不支持 |
+| NFT `safeTransferFrom` | 不支持 | 否 | 否 | 任意自定义 calldata 被拒绝 | 当前 decoder/负向解析测试 | 暂不支持 |
+| NFT `approve` | 不支持 | 否 | 否 | 任意自定义 calldata 被拒绝 | 当前 decoder/负向解析测试 | 暂不支持 |
+| DEX Swap | 不支持 | 否 | 否 | Swap calldata 不是 canonical 资产形状 | `test/unit/libraries/ExecutionDecoder.t.sol` | 暂不支持 |
+| DeFi 协议调用 | 不支持任意函数调用 | 否 | 否 | 非空、非 ERC-20 `transfer` calldata 被拒绝 | `test/security/HookBypass.t.sol` | 暂不支持 |
+| 普通自定义合约调用 | 仅可作为空 calldata 的 ETH 转账目标 | 是 | 只识别 native transfer | 不允许携带任意函数 calldata | `test/unit/libraries/ExecutionDecoder.t.sol` | 部分支持，限于 ETH 转账 |
+| `delegatecall` | 不支持 | 不进入执行 | 否 | execution mode fail-closed | `test/security/HookBypass.t.sol`、`test/fuzz/ExecutionDecoderFuzz.t.sol` | 明确拒绝 |
+| `staticcall` | 不支持 | 不进入执行 | 否 | execution mode fail-closed | `test/unit/account/GuardedSmartAccount.t.sol` | 明确拒绝 |
+| try-mode / 部分成功 | 不支持 | 不进入执行 | 否 | 只接受 default execution type | `test/fuzz/ExecutionDecoderFuzz.t.sol` | 明确拒绝 |
+| 账户 self-call | 只允许白名单治理 selector | 是 | 治理元素不进入资产策略 | 未知 self-call 和非治理 self-target 拒绝 | `test/unit/hooks/RiskControlHook.t.sol`、`test/security/ModuleUninstallBypass.t.sol` | 已支持且已验证 |
+| Executor 调用 | 已安装且账户未进入 `Redeemed` 的 Executor 可调用 | 是，仍进入同一 Hook 路径 | 与普通执行相同；不得以账户为 target | 未安装、账户 self-call 或 Redeemed 状态立即拒绝 | `test/unit/account/GuardedSmartAccount.t.sol`、`test/security/HookBypass.t.sol` | 已支持且已验证 |
+| Validator 安装/卸载 | 支持账户治理调用 | 不属于资产执行 | 不适用 | 只允许一个当前 Validator；回调失败整体回滚 | `test/unit/governance/ModuleLifecycleGuard.t.sol` | 已支持且已验证 |
+| Executor 安装/卸载 | 支持账户治理调用 | 不适用 | 不适用 | 安装后仍不能绕过 Hook | `test/integration/ModuleLifecycleIntegration.t.sol` | 已支持且已验证 |
+| Fallback 安装/卸载 | 生命周期接口允许注册类型 3 模块 | 不提供任意 fallback 资产入口 | 不适用 | Account 没有把未知 selector 转发给 Fallback 的资产路径 | `test/unit/account/GuardedSmartAccount.t.sol` | 已实现生命周期，未提供执行扩展 |
+| Hook 安装/卸载 | 只能绑定初始化时的保护 Hook | Hook 强制存在 | 不适用 | 受保护 Hook 不可替换、卸载或通过 self-call 移除 | `test/security/ModuleUninstallBypass.t.sol` | 已支持且已验证 |
+
+## 3. 重要风险说明
+
+### `approve` 和 `transferFrom`
+
+这两个操作可能改变后续资产控制权或代表第三方转移资产，但当前账户无法解析它们的授权含义，也没有对 allowance 或后续 `transferFrom` 做风险计量。因此它们被拒绝，而不是被标记为安全支持。
+
+### Batch
+
+Batch 不是“绕过单笔策略”的通道。每个非治理元素都会进入三种策略；金额和频次状态在整笔交易内更新。批量中任一调用失败时，之前的状态更新依赖 EVM 原子回滚恢复。
+
+### Self-call 和模块治理
+
+Owner/账户自身路径的 self-call 只对白名单治理 selector 开放，包括赎回状态机和模块安装/卸载。Executor 路径完全禁止以账户为 target；未知 self-call、向账户发送非治理 calldata，以及试图卸载保护 Hook 都会失败。
+
+### Fork 真实性
+
+Fork 测试使用实际网络固定区块上的 canonical EntryPoint 代码，并在 Fork 上部署本项目自己的账户与模块；当前 Mainnet Fork 回归因 RPC 连接超时未完成，因此不能把真实 ERC-20 的 `balanceOf`、`transfer` 和策略计量链路写成当前已验证。即使 Fork 通过，它也不等于外部审计，也不覆盖所有真实 Token 或 DeFi 语义。
+
+## 4. 结论
+
+当前系统的安全边界是“可枚举、可解析、可拒绝”的小型执行面，而不是通用智能账户执行面。任何需要任意 calldata、allowance、NFT、Swap 或 DeFi 的场景，都必须先扩展 decoder、Hook context、策略计量和对应的负向测试，不能只修改文档后宣称支持。

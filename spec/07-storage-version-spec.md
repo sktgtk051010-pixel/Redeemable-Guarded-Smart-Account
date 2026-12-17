@@ -1,0 +1,153 @@
+# 存储与版本规约
+
+## 1. 适用范围
+
+本文定义合约状态所有权、普通 Solidity storage 边界、不可升级部署方式、编译依赖和发布清单。当前工程不使用 ERC-7201、ERC-1967、代理、clone、delegatecall 或自定义 storage slot；这里的“布局”指 Solidity 编译器管理的普通 storage 布局与行为可验证性。
+
+## 2. 合约间存储边界
+
+`GuardedSmartAccount`、`RiskControlHook`、`PolicyManager`、三个策略合约和 `OwnerValidator` 是独立合约，各自拥有独立 EVM storage；Factory 保存 immutable 的 EntryPoint、Validator、Hook 和 PolicyManager 绑定。共享模块以账户地址作为 mapping 一级 key；不能把独立合约的天然隔离错误描述成命名空间能力。
+
+| 合约 | 状态所有权 | 允许写入者 |
+| --- | --- | --- |
+| Account | `_owner`、`_policyAdmin`、绑定模块、`_initialized`、`_installed` | Factory initializer、Owner/self 模块治理 |
+| Redemption | `_redemptionDelay`、`_redeemAfter`、`_redemptionState` | Account 内部 Owner/self 状态机与公开 mature |
+| RiskControlHook | `mapping(account => HookAccountConfig)` | Account 调用 `onInstall`；Hook 只读 Account 赎回状态 |
+| PolicyManager | 策略地址、账户配置、pending policy/denylist mappings | Hook 注册、PolicyAdmin 延迟配置、Hook 检查入口 |
+| DenylistPolicy | `mapping(account => mapping(target => denied))` | 仅 PolicyManager |
+| AmountLimitPolicy | `mapping(account => mapping(asset => AmountPolicy))` | PolicyManager 和 Hook 计量入口 |
+| FrequencyLimitPolicy | `mapping(account => mapping(asset => FrequencyPolicy))` | PolicyManager 和 Hook 计量入口 |
+| OwnerValidator | `mapping(account => owner)` | 账户作为 `msg.sender` 调用 `onInstall/onUninstall`；验证函数只读 |
+| EntryPoint | 其自身 nonce、存款和验证状态 | EntryPoint 代码自身；本项目只绑定 canonical v0.7 地址 |
+
+## 3. 普通 storage 与跨账户隔离
+
+各业务合约直接声明普通变量、struct 和 mapping；不通过 storage library、槽位公式、`sload`/`sstore` 或内联汇编访问状态。独立合约依靠 EVM 合约边界隔离 storage；共享 Validator、Hook、PolicyManager 和策略合约以 `account` 作为 mapping 一级 key 隔离多个账户。
+
+`test/unit/storage/StorageIsolation.t.sol` 负责验证两个账户的 owner、policy、denylist、金额/频次计数和 redemption state 不串读、不串写。该行为测试取代旧的命名空间/槽位断言。
+
+## 4. 当前源码的配置态与运行态
+
+| 合约 | 配置态 | 运行态 | 更新边界 |
+| --- | --- | --- | --- |
+| Account | owner、policyAdmin、绑定 Validator/Hook/PolicyManager、initialized、模块 flags | 无独立运行态 | Factory 初始化一次；Owner/自身执行模块治理 |
+| Redemption | redemptionDelay | redemptionState、redeemAfter | Account 内部状态机推进 |
+| RiskControlHook | account → PolicyManager 绑定 | hookData context | Account `onInstall` 写入；pre/post check 只读绑定 |
+| PolicyManager | 策略地址、policyAdmin、policyDelay、active account registry | pending policy/denylist 与 effectiveAt | PolicyAdmin 排队/到期执行/取消；Hook 检查入口触发策略状态写入 |
+| Amount/Frequency Policy | active `PolicyInput` 字段 | windowStart、spentInWindow/txCount | PolicyManager 到期配置；Hook 链路顺序更新 |
+| DenylistPolicy | 账户/目标 denylist | 无计数 | PolicyManager 到期配置 |
+| OwnerValidator | `owners[account]` | 无运行时计数 | Account `onInstall/onUninstall` 写入/删除 |
+
+计数属于运行态，不能在失败交易后留下持久增量；pending 配置不能在 `effectiveAt` 前覆盖 active 配置。
+
+## 5. 存储布局示意
+
+```text
+GuardedSmartAccount ordinary storage
+├── owner
+├── policyAdmin / validator / riskHook / policyManager
+├── initialized
+└── module installation flags
+
+RedemptionManager inherited storage
+├── redemptionDelay
+├── redeemAfter
+└── state
+
+PolicyManager ordinary storage
+├── account => policyAdmin / policyDelay / initialized
+└── account => asset/target => pending config + effectiveAt
+
+PolicyManager immutable configuration (embedded in runtime bytecode)
+├── trustedHook
+└── policy contract addresses
+
+Policy contract mappings
+├── Denylist: account => target => denied
+├── Amount: account => asset => limits + windowStart / spentInWindow
+└── Frequency: account => asset => limits + windowStart / txCount
+
+OwnerValidator ordinary mapping
+└── account => signer / validation configuration
+```
+
+实现不可新增未记录的状态变量而不更新本文件。结构体字段顺序、窄整数宽度和 mapping key 顺序变更均视为重新部署所需的版本变更。
+
+## 6. 代理与 ERC-1967 适用性
+
+当前 Account、Factory、RiskControlHook、PolicyManager、三个策略和 OwnerValidator 均不可升级，不部署 ERC-1967 proxy；因此没有 implementation/admin/beacon 槽位，也不把 ERC-1967 当作权限控制或存储隔离。若未来引入代理，必须同时：
+
+1. 记录 ERC-1967 槽位和实现地址；
+2. 设计升级者、升级时间锁和紧急取消者；
+3. 证明升级后所有执行入口仍调用 RiskControlHook；
+4. 做 storage-layout diff、迁移脚本和回滚测试；
+5. 更新 Release Manifest、ADR 和安全边界。
+
+## 7. 升级与迁移限制
+
+当前不支持 in-place 逻辑升级。若发生漏洞，当前工程只能通过暂停运行、使用赎回旁路（若 Owner 可用）或部署新账户处理；不把“未来可升级”作为当前安全能力。任何新增字段、改变 EntryPoint ABI 或换模块状态编码，都必须重新部署并增加兼容测试。
+
+## 8. 构建与依赖锁定策略
+
+| 项目 | 计划基线 | 锁定要求 |
+| --- | --- | --- |
+| Solidity | `0.8.27`（目标基线） | `foundry.toml` 固定 `solc_version`，禁止依赖浮动编译器 |
+| Foundry | 实现阶段记录 `forge --version` | CI 和 Release Manifest 记录 toolchain commit/version |
+| OpenZeppelin Contracts | 当前源码未导入；若后续接入以固定版本为候选 | 接入前做 API smoke test；禁止以未安装依赖描述当前实现 |
+| account-abstraction | 当前源码以本地 `AccountInterfaces.sol` 对齐 ERC-4337 v0.7 形状；`EntryPointConfig` 锁定 canonical 地址并要求链上代码 | 若后续接入官方源码，固定 commit/tag，记录 EntryPoint bytecode hash/address |
+| forge-std | 当前 submodule 的具体 tag/commit | 提交 submodule revision，不使用浮动分支 |
+| EVM | 目标网络对应版本；当前工程默认 Cancun，需确认链支持 | 编译和部署参数写入 Manifest |
+
+以上是工程基线，不等同于当前仓库已经完成全部外部依赖锁定。当前 `src/` 使用自包含的 v0.7 形状接口；若接入官方依赖，必须先更新本表并完成 API smoke test。
+
+## 9. Release Manifest 字段
+
+每次部署/发布必须生成一条 JSON 或等价表格记录：
+
+```text
+projectName
+gitCommit
+sourceTreeHash
+solidityVersion
+foundryVersion
+optimizerEnabled
+optimizerRuns
+evmVersion
+openzeppelinRevision
+accountAbstractionRevision
+entryPointVersion
+entryPointAddress
+chainId
+networkName
+deployerAddress
+accountImplementationAddress
+accountAddress
+factoryAddress
+ownerAddress
+policyAdminAddress
+validatorAddress
+riskHookAddress
+policyManagerAddress
+denylistPolicyAddress
+amountLimitPolicyAddress
+frequencyLimitPolicyAddress
+redemptionDelay
+policyDelay
+constructorOrInitializerArgsHash
+artifactBytecodeHash
+deploymentTimestamp
+testCommand
+testResultReference
+```
+
+禁止在 Manifest 中用“latest”代替版本、commit、地址或 hash。若某字段尚未产生，应写 `TBD` 并阻止宣称可复现发布。
+
+## 10. 存储验收
+
+- `src/`、`test/`、`script/` 不含 ERC-7201 注释、storage-location、手写槽位公式或项目自研内联汇编。
+- `StorageIsolation` 行为测试证明账户和共享模块 mapping 的跨账户隔离。
+- 直接读取/写入其他合约 storage 的设计被拒绝。
+- 未使用 ERC-1967 的结论与部署产物一致。
+- 版本、EntryPoint 地址、参数和网络出现在 Manifest。
+
+对应测试和验收项见 [`./08-test-plan.md`](./08-test-plan.md) 的 T-24 和 [`./01-product.md`](./01-product.md) 的 A-05。

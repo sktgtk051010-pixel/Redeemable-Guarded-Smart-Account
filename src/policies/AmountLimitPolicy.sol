@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.27;
+
+import {IRiskPolicy} from "../interfaces/IRiskPolicy.sol";
+import {PolicyTypes} from "../libraries/PolicyTypes.sol";
+import {CommonErrors} from "../libraries/CommonErrors.sol";
+
+/// @title AmountLimitPolicy
+/// @notice 按账户和资产执行单笔及窗口金额限额的风控策略。
+contract AmountLimitPolicy is IRiskPolicy {
+    error OnlyPolicyManager();
+    error PolicyMissing(address asset);
+    error SingleLimitExceeded(address asset, uint256 amount, uint256 limit);
+    error WindowAmountExceeded(address asset, uint256 nextAmount, uint256 limit);
+
+    /// @notice 负责调用本策略的 PolicyManager 地址。
+    address public immutable policyManager;
+    /// @notice 按账户和资产保存金额策略与窗口累计值。
+    mapping(address account => mapping(address asset => PolicyTypes.AmountPolicy policy)) private _policies;
+
+    /**
+     * @notice 初始化策略模块并绑定 PolicyManager。
+     * @param policyManager_ PolicyManager 地址
+     */
+    constructor(address policyManager_) {
+        if (policyManager_ == address(0)) revert CommonErrors.InvalidPolicyManager(policyManager_);
+        policyManager = policyManager_;
+    }
+
+    /**
+     * @notice 返回负责调用本策略的 PolicyManager 地址。
+     * @dev 保留 manager() 作为旧版兼容入口；新代码应使用 policyManager()。
+     * @return managerAddress PolicyManager 地址
+     */
+    function manager() external view returns (address managerAddress) {
+        return policyManager;
+    }
+
+    modifier onlyPolicyManager() {
+        if (msg.sender != policyManager) revert OnlyPolicyManager();
+        _;
+    }
+
+    /**
+     * @notice 执行当前合约中 onAccountInstall 对应的处理。
+     * @param account 智能账户地址
+     */
+    function onAccountInstall(address account) external view override onlyPolicyManager {
+        if (account == address(0)) revert CommonErrors.InvalidAccount(account);
+    }
+
+    /**
+     * @notice 设置账户对应资产的金额限额策略。
+     * @param account 智能账户地址
+     * @param asset 风控资产地址
+     * @param input 新的限额策略配置输入
+     */
+    function setAmountPolicy(address account, address asset, PolicyTypes.PolicyInput calldata input)
+        external
+        onlyPolicyManager
+    {
+        require(input.windowSeconds != 0, "Amount policy window must be greater than zero");
+        require(
+            input.maxWindowAmount == 0 || input.maxSingleAmount <= input.maxWindowAmount,
+            "Single amount limit exceeds window amount limit"
+        );
+
+        PolicyTypes.AmountPolicy storage current = _policies[account][asset];
+        current.enabled = input.enabled;
+        current.maxSingleAmount = input.maxSingleAmount;
+        current.maxWindowAmount = input.maxWindowAmount;
+        current.windowSeconds = input.windowSeconds;
+        current.windowStart = uint64(block.timestamp);
+        current.spentInWindow = 0;
+    }
+
+    /**
+     * @notice 读取账户对应资产的金额限额策略配置。
+     * @param account 智能账户地址
+     * @param asset 风控资产地址
+     * @return amountPolicy 金额限额策略配置
+     */
+    function amountPolicy(address account, address asset) external view returns (PolicyTypes.AmountPolicy memory) {
+        return _policies[account][asset];
+    }
+
+    /**
+     * @notice 检查执行上下文是否满足当前风险策略。
+     * @param context 风险策略检查上下文
+     */
+    function check(PolicyTypes.RiskContext calldata context) external override onlyPolicyManager {
+        PolicyTypes.AmountPolicy storage current = _policies[context.account][context.asset];
+        if (!current.enabled) revert PolicyMissing(context.asset);
+        if (context.amount > current.maxSingleAmount) {
+            revert SingleLimitExceeded(context.asset, context.amount, current.maxSingleAmount);
+        }
+        require(current.windowSeconds != 0, "Amount policy window is not configured");
+
+        // Fixed windows intentionally use the chain timestamp as their boundary.
+        // forge-lint: disable-next-line(block-timestamp)
+        if (block.timestamp >= uint256(current.windowStart) + current.windowSeconds) {
+            current.windowStart = uint64(block.timestamp);
+            current.spentInWindow = 0;
+        }
+
+        uint256 nextAmount = uint256(current.spentInWindow) + context.amount;
+        if (nextAmount > current.maxWindowAmount) {
+            revert WindowAmountExceeded(context.asset, nextAmount, current.maxWindowAmount);
+        }
+        require(nextAmount <= type(uint128).max, "Amount policy total exceeds uint128");
+        // forge-lint: disable-next-line(unsafe-typecast)
+        current.spentInWindow = uint128(nextAmount);
+    }
+}

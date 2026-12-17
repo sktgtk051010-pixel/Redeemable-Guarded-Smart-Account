@@ -1,0 +1,67 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.27;
+
+import {Execution, IERC7579Hook} from "../interfaces/AccountInterfaces.sol";
+import {ExecutionDecoder} from "../libraries/ExecutionDecoder.sol";
+
+/// @title AccountExecutionGuard
+/// @notice 账户各执行入口共享的 Risk Hook、解码和目标调用路径。
+abstract contract AccountExecutionGuard {
+    error CallFailed(bytes revertData);
+
+    /**
+     * @notice 返回账户关联的 Risk Hook 地址。
+     * @dev 由具体账户合约 override 提供账户自己的 Hook 地址，
+     *      并由 _executeWithRisk 在执行前后间接调用。
+     * @return Risk Hook 地址
+     */
+    function _riskHookAddress() internal view virtual returns (address);
+
+    /**
+     * @notice 执行经过 Risk Hook、解码器和目标调用检查的调用集合。
+     * @param caller 发起账户执行的调用者
+     * @param mode ERC-7579 execution mode
+     * @param executionCalldata 编码后的执行数据
+     * @return returnData 每个目标调用返回的数据
+     */
+    function _executeWithRisk(address caller, bytes32 mode, bytes memory executionCalldata)
+        internal
+        returns (bytes[] memory returnData)
+    {
+        bytes memory hookData =
+            IERC7579Hook(_riskHookAddress()).preCheck(caller, msg.value, abi.encode(mode, executionCalldata));
+        Execution[] memory executions = ExecutionDecoder.decodeMemory(mode, executionCalldata);
+        returnData = new bytes[](executions.length);
+
+        for (uint256 i; i < executions.length; ++i) {
+            returnData[i] = _performCall(executions[i].target, executions[i].value, executions[i].callData);
+        }
+
+        IERC7579Hook(_riskHookAddress()).postCheck(hookData);
+    }
+
+    /**
+     * @notice 调用单个目标并校验目标返回结果。
+     * @param target 目标地址
+     * @param value 账户本次执行携带的 ETH 数量
+     * @param callData 目标调用数据
+     * @return result 被调用目标返回的数据
+     */
+    function _performCall(address target, uint256 value, bytes memory callData) private returns (bytes memory result) {
+        (bool success, bytes memory returndata) = target.call{value: value}(callData);
+        if (!success) {
+            revert CallFailed(returndata);
+        }
+        if (
+            callData.length == 68
+                && ExecutionDecoder.selectorMemory(callData) == ExecutionDecoder.ERC20_TRANSFER_SELECTOR
+        ) {
+            if (returndata.length != 32) {
+                revert CallFailed(returndata);
+            }
+            bool transferSucceeded = abi.decode(returndata, (bool));
+            if (!transferSucceeded) revert CallFailed(returndata);
+        }
+        return returndata;
+    }
+}

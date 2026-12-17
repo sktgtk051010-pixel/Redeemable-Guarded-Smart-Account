@@ -1,0 +1,37 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.27;
+
+import {GuardedAccountFactory} from "../../src/account/GuardedAccountFactory.sol";
+import {PolicyManager} from "../../src/policies/PolicyManager.sol";
+import {RiskControlHook} from "../../src/hooks/RiskControlHook.sol";
+import {OwnerValidator} from "../../src/validators/OwnerValidator.sol";
+import {PolicyTypes} from "../../src/libraries/PolicyTypes.sol";
+import {AccountHandler} from "../handlers/AccountHandler.sol";
+import {MockEntryPointForInvariant} from "./AccountPermissionInvariant.t.sol";
+import {CanonicalEntryPointFixture} from "../fixtures/CanonicalEntryPointFixture.sol";
+
+contract RiskControlInvariantTest is CanonicalEntryPointFixture {
+    PolicyManager private policyManager;
+    AccountHandler private handler;
+
+    // 初始化测试账户、模块和策略配置
+    function setUp() public {
+        address entryPoint = _installCanonicalEntryPointCode(address(new MockEntryPointForInvariant()));
+        OwnerValidator validator = new OwnerValidator();
+        RiskControlHook hook = new RiskControlHook();
+        policyManager = new PolicyManager(address(hook));
+        GuardedAccountFactory factory =
+            new GuardedAccountFactory(entryPoint, address(validator), address(hook), address(policyManager));
+        handler = new AccountHandler(factory, policyManager);
+        handler.configure();
+        targetContract(address(handler));
+    }
+
+    // 测试不变量：策略计数不会超过配置窗口
+    function invariant_PolicyCountersNeverExceedConfiguredWindow() public view {
+        (PolicyTypes.AmountPolicy memory amount, PolicyTypes.FrequencyPolicy memory frequency) =
+            policyManager.assetPolicies(address(handler.account()), address(0));
+        assertLe(amount.spentInWindow, amount.maxWindowAmount);
+        assertLe(frequency.txCount, frequency.maxTxCount);
+    }
+}

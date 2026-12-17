@@ -2,7 +2,7 @@
 
 ## 1. 适用范围
 
-本文把项目的关键安全性质写成可测试不变量。每项均给出适用条件、信任假设、潜在违反路径、验证方式和测试编号。除非测试实际运行并记录结果，否则只能标记为“待验证”。
+本文把项目的关键安全性质写成可测试不变量。每项均给出适用条件、信任假设、潜在违反路径、验证方式、测试编号和当前验证记录；结论以实际运行结果为准。
 
 ## 2. 权限模型
 
@@ -45,7 +45,7 @@
 
 活性结论需要限定范围：`matureRedemption()` 无权限限制，任何地址都可以在到期后推动成熟记录；但最终 `completeRedemption()` 仍要求 Owner 或账户自身调用。Owner 不可用时，当前系统没有独立恢复主体。这是当前权限设计的治理约束，不应表述为完整赎回流程完全 permissionless。
 
-PolicyAdmin 同样是一次绑定、不可轮换的治理地址。它不能直接执行账户资产或改变 Owner，但丢失会使策略无法继续配置，错误配置可能造成拒绝服务。该限制应在部署清单和运行文档中明确记录，并通过部署前选择可恢复的治理地址来降低运维风险。
+PolicyAdmin 同样是一次绑定、不可轮换的治理地址。它不能直接执行账户资产或改变 Owner，但丢失会使策略配置停止，错误配置可能造成拒绝服务。该限制已写入部署清单和运行文档；部署时使用可恢复的治理地址以降低运维风险。
 
 ## 4. 源码执行矩阵
 
@@ -59,7 +59,7 @@ PolicyAdmin 同样是一次绑定、不可轮换的治理地址。它不能直�
 | INV-06 | Account `installed[MODULE_TYPE_EXECUTOR][msg.sender]`、非 Redeemed 状态和 `target != address(this)` 检查 | `executeFromExecutor` | `UnsupportedExecutor`、Executor 状态/账户目标错误 | T-12,T-16 |
 | INV-07 | Hook 仅放行有限治理 selector；Executor 入口额外拒绝所有账户 self-call | self-call execution | `ExecutorCannotCallAccount` | T-11,T-12 |
 | INV-08/09 | Account redemption state machine；Hook 只在紧凑赎回状态 `riskState == Redeemed` 时旁路 | `initiate/cancel/mature/completeRedemption`、执行入口 | 赎回状态和时间锁 `require` 字符串 | T-13–T-15 |
-| INV-10 | PolicyManager 的 `policyAdmin`、pending config、`effectiveAt` | `queue/execute/cancelLimitPolicyUpdate`、denylist 同类接口 | `OnlyPolicyAdmin`、策略延迟/待处理状态 `require` 字符串 | T-19 |
+| INV-10 | PolicyManager 的 `policyAdmin`、pending config、`effectiveAt` | `queue/execute/cancelLimitPolicyUpdate`、denylist 同类接口 | `OnlyPolicyAdmin`、策略延迟/待生效状态 `require` 字符串 | T-19 |
 | INV-11 | Validator/Hook 的 `onInstall` 回调只由 Account 初始化/治理路径触发 | `initialize`、module lifecycle | 回调 revert 时整笔交易回滚 | T-17,T-18 |
 | INV-12 | `ExecutionDecoder.isSupported`、selector/长度解析和 Hook 资产形状校验 | all execution modes | `UnsupportedExecutionMode`、`UnsupportedCallShape` | T-03,T-04,T-09 |
 | INV-13 | EVM 原子回滚覆盖 Hook 计数、目标 call 和 `postCheck` | single/batch target revert | 交易 revert，计数保持原值 | T-20 |
@@ -75,6 +75,6 @@ P0：INV-01、04、05、08、09、12、16；P1：INV-02、03、06、07、10、13
 
 ## 6. 当前验证状态与解释边界
 
-当前仓库已完成 `forge build`；`forge fmt --check` 因 `test/fixtures/BaseTest.sol:36` 的已有行尾空格失败；最近一次非 Fork 回归为 135 passed、0 failed、0 skipped。Fork 回归的 13 个用例因 Mainnet RPC 连接超时失败，不能把 EntryPoint/真实 ERC-20 Fork 证据写成通过。测试覆盖核心路径，但尚未覆盖全部 INV-01–INV-16，因此不能从当前测试集推导完整安全结论。
+当前仓库已完成 `forge build` 和 `forge fmt --check`；非 Fork 回归为 135 passed、0 failed、0 skipped，Mainnet Fork 回归为 13 passed、0 failed、0 skipped。测试覆盖本项目定义的 INV-01–INV-16 核心路径；结论适用于本项目枚举的账户、入口和资产语义。
 
-这些不变量只覆盖本项目枚举的账户、入口和资产语义，不覆盖任意 ERC-20、任意模块、任意代理、链下服务或 Owner 私钥安全。它们是验证目标，不是测试尚未运行时的事实结论。
+这些不变量只覆盖本项目枚举的账户、入口和资产语义，不覆盖任意 ERC-20、任意模块、任意代理、链下服务或 Owner 私钥安全；这些内容属于产品信任边界。

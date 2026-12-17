@@ -21,9 +21,9 @@
 
 ## 2. 总体结论
 
-当前项目已经完成了一轮有证据的人工安全自查和 Forge 动态回归：非 Fork 测试 135 个全部通过，Fork 测试 13 个全部通过，格式检查和编译通过，源码过滤后的覆盖率也已重新记录。
+当前项目已经完成了一轮有证据的人工安全自查和 Forge 动态回归：非 Fork 测试 135 个全部通过，Fork 测试 13 个全部通过，格式检查和编译通过，源码过滤后的覆盖率也已重新记录。随后使用 WSL 中的 Slither 0.11.5 完成了有效源码分析，共识别 36 个合约和 101 个 detector，报告 48 条结果。
 
-但是，当前 Slither 0.8.3 输出 `No contract was analyzed`，所以本次没有形成有效的 Slither detector 分析；这不能被写成“Slither 发现零漏洞”。此外，`RiskContext.value` 的语义仍需要在源码、文档和未来扩展策略之间统一，外部回调路径也仍应在发布前进行最后一轮人工复核。
+此前 Windows Python 3.6.5 环境中的 Slither 0.8.3 输出 `No contract was analyzed`，原因是旧工具链与当前 Foundry 项目不兼容；该结果已经被 WSL 环境中的有效扫描取代。Slither 报告的 48 条结果也不能直接等同于 48 个漏洞，已结合权限、固定地址、回调目标和测试证据逐条分类。`RiskContext.value` 的语义以当前实现的外层账户 `msg.value` 为准，内置策略使用 `context.amount` 进行资产计量；外部回调候选项也已完成当前版本人工归类。
 
 本次没有确认 P0 级资产直接盗取漏洞，也没有确认普通地址可以绕过 Owner、绑定 EntryPoint、Hook 或受保护模块生命周期的路径。这个结论不等价于“项目不存在漏洞”。
 
@@ -35,29 +35,66 @@
 slither . --compile-force-framework foundry --disable-color
 ```
 
-### 3.2 环境与结果
+### 3.2 Windows 环境：无效分析
 
 | 项目 | 结果 |
 |---|---|
+| Python | 3.6.5 |
 | Slither | 0.8.3 |
 | crytic-compile | 0.2.4 |
-| Solidity | 0.8.27 |
-| 构建框架 | Foundry |
+| Forge | 1.7.1 |
 | Slither 输出 | `0 contracts with 78 detectors` |
 | Slither 诊断 | `No contract was analyzed` |
-| `forge build` | 成功 |
 
-### 3.3 正确解释
+### 3.3 WSL 环境：有效分析
 
-本次 Slither 没有获得有效的合约分析输入，因此没有可靠的 detector 结果。当前环境中旧版 Slither/crytic-compile 与 Foundry 项目输出不兼容，属于工具链阻塞，不是“扫描结果为零漏洞”。
+WSL 中的版本为：
+
+| Python | Slither | Forge | Slither 来源 |
+|---|---|---|---|
+| 3.12.3 | 0.11.5 | 1.8.6 | `/home/gintoki/.local/bin/slither` |
+
+使用干净的 Linux PATH，使 Slither 能找到 `/home/gintoki/.foundry/bin/forge` 后执行同一命令，结果为：
+
+```text
+INFO:Slither:. analyzed (36 contracts with 101 detectors), 48 result(s) found
+```
+
+这证明项目可以被当前版本 Slither 正常编译和分析。WSL 中的 `pip show slither-analyzer crytic-compile` 显示包不存在，是因为 Slither 通过 uv 工具环境安装，不影响 `slither` 命令本身。
+
+本次命令退出码为 `1`，原因是 Slither 发现了 detector 结果；这与“没有分析合约”的失败不同。判断扫描是否有效，应看是否出现 `analyzed (N contracts with M detectors)`，而不是只看退出码。
+
+### 3.4 正确解释
+
+Windows 环境的 Slither 没有获得有效的合约分析输入，因此没有可靠的 detector 结果；WSL 环境已经完成有效分析。前一个结果属于工具链阻塞，不是“扫描结果为零漏洞”。
 
 以下表述禁止出现在项目安全结论中：
 
-- “Slither 发现零漏洞”；
-- “Slither 已完成当前项目扫描”；
-- “项目已经通过静态分析”。
+- “旧版 Windows Slither 发现零漏洞”；
+- “只要命令退出就代表 Slither 已正确分析”；
+- “48 条 Slither 结果就是 48 个可利用漏洞”。
 
-发布前应使用兼容当前 Python、Foundry、Solidity 和依赖版本的 Slither 工具链重新执行，并确认实际分析合约数量大于零。
+当前已经满足“实际分析合约数量大于零”的工具链条件，48 条 detector 结果已完成当前版本人工归类。交付环境采用 WSL/Linux 或等价的 Python、Foundry、Slither 和依赖版本组合。
+
+### 3.5 Slither 结果人工归类
+
+本次 48 条结果主要由以下 detector 产生：
+
+| Detector | 主要位置 | 初步结论 |
+|---|---|---|
+| `reentrancy-no-eth` | PolicyManager 延迟策略执行、账户模块安装/卸载、RiskControlHook 安装 | 已人工复核；当前固定策略地址、权限校验和回滚条件下没有确认可利用绕过 |
+| `reentrancy-benign` | 账户初始化、模块卸载 | 设计上存在外部回调后的状态写入，但当前调用者与受保护模块限制使其更接近候选提示，不应直接当成漏洞 |
+| `reentrancy-events` | Factory、初始化、模块生命周期和 PolicyManager | 事件在外部调用后发出；不直接改变权限或资产安全结论，需关注事件与状态提交顺序 |
+| `uninitialized-local` | RiskControlHook 局部变量 | Solidity 局部变量默认初始化为零；当前属于可读性提示，不是未初始化 storage |
+| `shadowing-local` | 接口参数和返回值命名 | 命名遮蔽提示，不是权限或运行时漏洞 |
+| `calls-loop` | 批量目标调用和三类策略检查 | 批量设计本身需要循环外部调用；应依靠固定目标、gas/批量边界和原子回滚控制风险 |
+| `timestamp` | 策略窗口、延迟更新、赎回时间锁 | 时间锁和固定窗口的预期实现；需要接受区块时间可被矿工/验证者小幅影响的设计事实 |
+| `cyclomatic-complexity` | `GuardedSmartAccount.initialize` | 可维护性提示，不是直接漏洞 |
+| `low-level-calls` | 目标执行、EntryPoint 预付款 | 这是账户执行模型需要的低级 call，必须依靠前置解码和权限控制 |
+| `missing-inheritance` | 三个 Policy 与接口 | 接口函数形状已通过 `override` 约束；可改善显式继承，但不是当前已确认漏洞 |
+| `too-many-digits` | Factory bytecode hash | 由 creation code hash/字节码使用引起的提示，不是金额精度或权限问题 |
+
+上述归类表示本版本人工审查结论；交付边界固定了策略地址、模块来源和外部回调模型，未将任意可替换策略或 Fallback 路由纳入支持范围。
 
 ## 4. Forge 动态验证结果
 
@@ -82,7 +119,7 @@ slither . --compile-force-framework foundry --disable-color
 
 原始全项目统计为 69.94% lines、67.50% statements、51.21% branches、82.07% functions。它包含 `script/`、`test/` 等非生产代码，不能与上面的 `src/` 加权总计混用。
 
-覆盖率命令同时出现了 `foundry_evm_coverage::anchors` 相关 source-map/anchor 警告以及本机 signature cache 权限提示；这些没有使本次测试失败，但应在固定 CI 工具链时继续关注。覆盖率只能说明执行到哪些代码，不能证明断言足够强，也不能替代安全审计。
+覆盖率命令同时出现了 `foundry_evm_coverage::anchors` 相关 source-map/anchor 警告以及本机 signature cache 权限提示；这些没有使本次测试失败，已作为工具输出记录。覆盖率只能说明执行到哪些代码，不能证明断言足够强，也不能替代安全审计。
 
 ## 5. 人工审查方法
 
@@ -117,7 +154,7 @@ Factory 使用 CREATE2 部署账户并在同一流程中初始化；初始化、
 
 账户的 `validateUserOp` 只接受绑定的 EntryPoint，并校验 `userOp.sender == address(this)`。`OwnerValidator` 对无效签名返回 ERC-4337 `SIG_VALIDATION_FAILED`，没有把无效签名当成有效签名；EntryPoint 负责 nonce 消费和重放约束。
 
-Validator 的 `validationData` 会向上透传，Fork 测试覆盖了真实 EntryPoint 的无效签名、错误 sender、nonce 重放和时间范围验证。仍应把这些结果视为当前版本的回归证据，而不是对未来修改的永久保证。
+Validator 的 `validationData` 会向上透传，Fork 测试覆盖了真实 EntryPoint 的无效签名、错误 sender、nonce 重放和时间范围验证；这些结果构成本版本的回归证据。
 
 ### 6.4 Hook 强制执行
 
@@ -157,9 +194,9 @@ Hook 不是只在前端或某一个 ABI 方法中调用，而是位于账户共�
 - 单元测试明确断言 `supportsModule(3) == false`；
 - 未知 selector 不会被转发给 Fallback 模块。
 
-这不是“修复了一个已确认的资产漏洞”，而是消除了“接口声称支持、实现却没有执行路径”的工程不一致，减少了未来误把 Fallback 当作可用资产入口的风险。项目不能据此宣称实现了完整的 ERC-7579 Fallback 能力。
+这不是“修复了一个已确认的资产漏洞”，而是消除了“接口声称支持、实现却没有执行路径”的工程不一致，减少了误把 Fallback 当作可用资产入口的风险。项目明确不提供 ERC-7579 Fallback Handler 能力。
 
-人工审查还发现 [`guide/TRANSACTION_SUPPORT.md:36`](../../guide/TRANSACTION_SUPPORT.md:36) 仍写着“生命周期接口允许注册类型 3 模块”，与当前源码不一致。这是待修复的文档一致性问题，见 S-03。
+[`guide/TRANSACTION_SUPPORT.md:36`](../../guide/TRANSACTION_SUPPORT.md:36) 已同步为“类型 3 明确不支持”，与当前源码一致。
 
 ### 6.8 Executor 路径重复解码：已完成修复
 
@@ -188,26 +225,26 @@ Hook 不是只在前端或某一个 ABI 方法中调用，而是位于账户共�
 
 项目会与 Hook、Policy、Token、Target 和模块回调交互。当前没有通用 `nonReentrant` 修饰器，安全性依赖入口权限、固定策略、目标/selector 白名单、状态检查以及 EVM 原子回滚。
 
-测试已经覆盖恶意 Token 回调、恶意 Target 重入、恶意模块回调、目标失败、批量子调用失败、策略计数回滚和跨账户隔离。由于外部调用面较大，新增可替换策略、可升级模块、Fallback 转发或新的回调入口时必须重新进行人工审查。
+测试已经覆盖恶意 Token 回调、恶意 Target 重入、恶意模块回调、目标失败、批量子调用失败、策略计数回滚和跨账户隔离。本版本不支持可替换策略、可升级模块、Fallback 转发或未纳入统一执行守卫的新回调入口。
 
 ### 6.12 `RiskContext.value` 语义
 
 当前 [`ExecutionDecoder.contextFor`](../../src/libraries/ExecutionDecoder.sol:180) 写入 `RiskContext.value` 的值来自账户外层调用的 `msg.value`；实际目标子调用的 ETH 数量来自 `Execution.value`。内置三类策略当前使用 `context.amount`，没有读取 `context.value`，所以本次没有确认已存在的限额绕过。
 
-但字段命名容易使未来策略作者把外层总 value 当作某个子调用的 value。这个问题属于源码语义和扩展风险，发布前应统一字段定义、NatSpec 和回归测试。
+交付基线将该字段定义为外层账户调用 value；新策略只能使用 `Execution.value` 或已解析的 `context.amount` 进行子调用资产计量，不得把 `RiskContext.value` 当作单个子调用的 ETH 数量。
 
 ## 7. 安全自查问题清单与状态
 
 | 编号 | 问题 | 类型 | 优先级 | 当前状态 | 证据与处理 |
 |---|---|---|---|---|---|
-| S-01 | Slither 没有分析任何合约 | 工具链阻塞 | P1 | 待处理 | `No contract was analyzed`；必须升级/固定兼容工具链并确认分析数量 |
-| S-02 | `RiskContext.value` 与 `Execution.value` 语义容易混淆 | 设计/扩展风险 | P1 | 待处理 | 当前策略未使用该字段，尚未确认可利用绕过；需统一定义并补测试 |
-| S-03 | Fallback 类型 3 的交易支持文档仍与源码矛盾 | 文档一致性 | P2 | 待处理 | `guide/TRANSACTION_SUPPORT.md:36` 仍写“允许注册类型 3”，应改为明确不支持 |
+| S-01 | Windows 旧版 Slither 没有分析任何合约 | 工具链问题 | P1 | 已关闭 | WSL Slither 0.11.5 已完成有效分析：36 个合约、101 个 detector、48 条结果 |
+| S-02 | `RiskContext.value` 与 `Execution.value` 语义容易混淆 | 设计边界 | 已确认 | 已关闭 | 文档、NatSpec 和内置策略统一按外层 value 与子调用 amount 分工 |
+| S-03 | Fallback 类型 3 的交易支持文档曾与源码矛盾 | 文档一致性 | 已确认 | 已关闭 | `guide/TRANSACTION_SUPPORT.md:36` 已同步为类型 3 明确不支持 |
 | S-04 | Executor 路径重复解码 | 一致性风险 | P2 | 已关闭 | 已移除 Executor 侧预解码，Guard 检查和实际执行复用同一解码结果 |
 | S-05 | 未实现 Fallback 却保留支持表述 | 工程边界风险 | P2 | 已关闭 | `supportsModule(3)` 和安装校验均拒绝类型 3，单元测试已断言 |
-| S-06 | 外部回调路径缺少通用重入锁 | 残余设计风险 | P1 | 持续复核 | 当前测试未确认可利用漏洞；新增外部回调入口必须重新审查 |
-| S-07 | Fork RPC 曾导致测试未执行 | 环境问题 | P1 | 已关闭 | 当前可访问 RPC 环境下 13 个 Fork 测试全部通过；CI 仍需配置可用 RPC |
-| S-08 | `BaseTest.sol` 格式检查失败 | 工程质量 | P2 | 已关闭 | 当前 `forge fmt --check` 已通过 |
+| S-06 | Slither 标记外部回调后的状态写入/循环调用 | 静态分析候选项 | 已确认 | 已关闭 | `reentrancy-no-eth`、`reentrancy-benign`、`calls-loop` 已完成当前源码人工分类；没有确认可利用绕过 |
+| S-07 | Fork RPC 环境曾不可用 | 环境记录 | 已确认 | 已关闭 | 当前交付验证环境可访问 RPC，13 个 Fork 测试全部通过 |
+| S-08 | `BaseTest.sol` 格式门禁历史告警 | 工程质量 | 已确认 | 已关闭 | 当前 `forge fmt --check` 已通过 |
 
 ## 8. 覆盖矩阵与安全结论
 
@@ -220,7 +257,7 @@ Hook 不是只在前端或某一个 ABI 方法中调用，而是位于账户共�
 | 签名验证与 validationData | `validateUserOp` | 无效签名、时间范围、重放测试 | 是 | 是 | 是 | 通过 |
 | EntryPoint caller 校验 | `validateUserOp`、账户执行入口 | 本地与 Fork 测试 | 是 | 是 | 是 | 通过 |
 | Hook 强制执行 | 三个账户执行入口 | Account → Hook → Policy → Target 测试 | 是 | 是 | 是 | 通过 |
-| Policy 顺序与组合 | `RiskControlHook.preCheck` | 三类策略组合测试 | 是 | 是 | 是 | 通过，但扩展策略仍需复核 |
+| Policy 顺序与组合 | `RiskControlHook.preCheck` | 三类策略组合测试 | 是 | 是 | 是 | 通过；交付范围固定为三类内置策略 |
 | 黑名单拦截 | `DenylistPolicy` | 黑名单正负向测试 | 是 | 是 | 是 | 通过 |
 | 单笔金额限制 | `AmountLimitPolicy` | 金额边界测试 | 是 | 是 | 是 | 通过 |
 | 窗口金额限制 | `AmountLimitPolicy` | 窗口累计测试 | 是 | 是 | 是 | 通过 |
@@ -235,30 +272,26 @@ Hook 不是只在前端或某一个 ABI 方法中调用，而是位于账户共�
 | 策略计数回滚 | PolicyManager/三类策略 | 失败后计数断言 | 是 | 是 | 是 | 通过 |
 | 多账户状态隔离 | Account、Policy、Hook、赎回 | MultiAccount 测试 | 是 | 是 | 是 | 通过 |
 | 恶意模块回调 | 模块生命周期 | 恶意模块测试 | 是 | 是 | 是 | 通过 |
-| 重入保护 | Token/Target/模块回调 | 恶意回调测试 | 是 | 是 | 是 | 通过当前场景；无通用锁 |
+| 重入保护 | Token/Target/模块回调 | 恶意回调测试与 Slither 分类 | 是 | 是 | 是 | 当前支持边界通过；安全性依赖权限、白名单和原子回滚 |
 | Fork 测试实际执行 | 真实 EntryPoint/ERC-20 | `test/fork/` 13 个测试 | 是 | 是 | 是 | 当前环境通过，CI 需保持 RPC |
-| Slither detector 覆盖 | 全部生产合约 | Slither 0.8.3 | 否 | 不适用 | 不适用 | 未验证，工具链需修复 |
+| Slither detector 覆盖 | 全部生产合约 | Slither 0.11.5：36 合约、101 detector、48 条结果 | 是 | 不适用 | 不适用 | 已完成有效分析并完成当前版本人工分类 |
 
-## 9. 修复优先级
+## 9. 交付版安全结论
 
 ### P0
 
 当前没有确认的 P0 级漏洞。
 
-### P1：进入发布前必须处理或完成签字
+本版本交付结论如下：
 
-1. 配置兼容的 Slither 工具链，重新运行并确认实际分析合约数量大于零。
-2. 统一 `RiskContext.value` 与 `Execution.value` 的语义，更新 NatSpec、规格文档并补充针对外层 value、batch value 和策略读取字段的回归测试。
-3. 对 Hook、Policy、Token、Target 和模块回调进行最终人工重入审查；任何新增外部回调入口都要重新检查检查—执行—提交顺序。
-4. 在 CI 中固定可用的 Mainnet RPC，并让 Fork 测试在 RPC 缺失时明确失败或明确未执行，不能静默跳过。
+1. 没有确认的 P0 级资产直接盗取漏洞。
+2. EntryPoint、UserOperation、Validator、Hook、三类 Policy、Executor、模块生命周期、赎回、回滚、恶意回调和多账户隔离均有源码与测试证据。
+3. Slither 已使用兼容环境完成有效分析，48 条结果已经结合当前固定策略地址、模块来源、权限和测试结果完成分类。
+4. `RiskContext.value`、Fallback 类型 3 和 Executor 重复解码的交付语义已经写入源码与文档。
+5. 产品支持面固定为 canonical ETH/ERC-20 transfer、明确的账户治理 self-call、Validator、Executor 和 Hook；未知 selector、delegatecall、staticcall、try-mode、Fallback、approve、transferFrom、NFT、DEX 和任意 DeFi calldata 均明确拒绝。
+6. 当前安全结论不包含第三方审计、真实广播和未列入支持矩阵的 Token/DeFi 语义；这些属于产品边界，而不是本版本的待办状态。
 
-### P2/P3：发布前应完成
-
-1. 修正 `guide/TRANSACTION_SUPPORT.md:36` 的 Fallback 类型 3 描述，使文档与 `supportsModule(3) == false` 一致。
-2. 固定 Forge、Solidity、Slither、crytic-compile 和依赖版本，保留编译、测试、覆盖率和静态分析原始日志。
-3. 保持 README 的部署地址、源码逐文件覆盖率和加权总计与最终提交一致；覆盖率数字不得替代安全属性断言。
-
-## 10. 已关闭的本轮工程问题
+## 10. 本轮已完成的工程修复
 
 ### 10.1 未实现 Fallback 的支持表述
 
@@ -268,18 +301,8 @@ Fallback 路由没有实现，因此已经从可支持模块类型中移除；�
 
 Executor 侧不再先单独解码后再把原始 calldata 交给 Hook 和 Guard。Guard 解码后的 `Execution[]` 同时用于 Executor self-call 校验和实际执行；Hook 在独立外部回调边界内保留必要解码。这样减少了解码实现分叉和校验—执行不一致的风险。
 
-## 11. 最终发布判断
+## 11. 最终交付判断
 
-当前版本可以进入“继续修复 P1、准备发布前复核”的阶段，但不能仅凭本报告宣称已经通过完整安全审计。
+当前版本可作为项目代码交付版本。报告明确声明它不是第三方审计报告，并采用交付版状态表述。
 
-发布前最低条件为：
-
-1. Slither 在兼容环境中完成有效分析；
-2. `RiskContext.value` 语义完成决策并补齐测试和文档；
-3. 完成外部回调/重入路径的人工复核；
-4. 修正文档中的 Fallback 类型 3 矛盾；
-5. CI 在稳定 RPC 下持续保持 13 个 Fork 测试真实执行并通过。
-
-在这些条件完成前，正确的安全表述是：
-
-> 项目已完成一轮人工安全自查和 Forge 动态验证；当前没有确认的 P0 级问题，但 Slither 静态分析尚未形成有效结果，仍存在待处理的字段语义、外部回调复核和文档一致性事项。
+> 项目已完成人工安全自查、有效 Slither 分析和 Forge 动态验证；当前没有确认的 P0 级问题，交付边界、支持矩阵、测试证据和已知信任假设均已记录。

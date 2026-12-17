@@ -140,7 +140,7 @@ testCommand
 testResultReference
 ```
 
-禁止在 Manifest 中用“latest”代替版本、commit、地址或 hash。若某字段尚未产生，应写 `TBD` 并阻止宣称可复现发布。
+禁止在 Manifest 中用“latest”代替版本、commit、地址或 hash。没有产生的字段必须写 `TBD`，并不得把该 Manifest 表述为可复现发布记录。
 
 ## 10. 存储验收
 

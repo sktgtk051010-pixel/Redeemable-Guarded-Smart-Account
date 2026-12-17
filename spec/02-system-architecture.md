@@ -165,7 +165,7 @@ sequenceDiagram
 
 以下调用在 `preCheck` 阶段失败：staticcall、delegatecall、try-mode、未知 mode、未知 selector、`transferFrom`、任意聚合器/回调 token、未配置 token、非白名单账户自调用和不满足 denylist/额度/窗口的调用。账户自身的 `initiate/cancel/mature/completeRedemption`、`installModule` 和 `uninstallModule` selector 可以作为治理 self-call 进入账户自己的权限检查；这不等同于允许任意 self-call。当前批量执行是 fail-on-error，Hook 按子调用顺序检查并更新计数，任何后续失败都会使整个交易和前置状态回滚，`postCheck` 不承担部分成功补偿。
 
-实现细节需要区分两种 `value`：目标子调用的 ETH 数量保存在 `Execution.value` 并用于实际目标调用；当前 Account/Hook 传给 `ExecutionDecoder.contextFor` 的 `value` 是外层账户调用的 `msg.value`，写入 `RiskContext.value`。目前三个内置策略不读取该字段，因此尚未形成已确认的限额绕过，但后续扩展策略前必须统一这一定义并增加回归测试。
+实现细节区分两种 `value`：目标子调用的 ETH 数量保存在 `Execution.value` 并用于实际目标调用；当前 Account/Hook 传给 `ExecutionDecoder.contextFor` 的 `value` 是外层账户调用的 `msg.value`，写入 `RiskContext.value`。三个内置策略使用解析后的 `context.amount` 进行资产计量，`RiskContext.value` 不作为单个子调用金额使用。
 
 ## 8. 风控规则配置流程
 

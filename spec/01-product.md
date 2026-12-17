@@ -16,7 +16,7 @@
 
 **当前架构约束**：不可升级账户内核；单一强制 RiskControlHook 编排三个独立策略；只支持可解析的 ETH/有限 ERC-20 转账；拒绝 delegatecall、未知 selector 和复杂 token 语义；Executor 只有经账户治理安装后可用；只有 `Redeemed` 可逻辑旁路。
 
-**验证状态**：当前 `src/` 已有核心合约并通过 `forge build`；最近一次非 Fork 回归为 135 passed、0 failed、0 skipped。`forge fmt --check` 因已有的 `test/fixtures/BaseTest.sol:36` 行尾空格失败。Fork 测试已启动但 13 个用例均因 Mainnet RPC 连接超时失败，因此不能声称真实 EntryPoint 或真实 ERC-20 Fork 交互本次已通过。coverage、gas snapshot、真实广播和外部审计仍需按 [`./08-test-plan.md`](./08-test-plan.md) 的记录重新核验。
+**验证状态**：当前 `src/` 已有核心合约并通过 `forge build`；非 Fork 回归为 135 passed、0 failed、0 skipped，Mainnet Fork 回归为 13 passed、0 failed、0 skipped，`forge fmt --check` 通过。源码过滤后的覆盖率为 97.88% lines、95.14% statements、76.24% branches、100% functions。真实广播和外部审计属于项目代码交付范围之外，命令与结果记录见 [`./08-test-plan.md`](./08-test-plan.md)。
 
 **阅读顺序**：先读本文，再读 [`./02-system-architecture.md`](./02-system-architecture.md)、[`./03-module-spec.md`](./03-module-spec.md)、[`./04-permission-invariants.md`](./04-permission-invariants.md)、[`./05-risk-security-spec.md`](./05-risk-security-spec.md)、[`./06-tradeoff-decision.md`](./06-tradeoff-decision.md)、[`./07-storage-version-spec.md`](./07-storage-version-spec.md)、[`./08-test-plan.md`](./08-test-plan.md) 和 [`./09-roadmap.md`](./09-roadmap.md)。
 
@@ -95,14 +95,14 @@
 | FrequencyLimitPolicy | `policies/FrequencyLimitPolicy.sol` | 已实现；非 Fork 回归通过 | 账户/资产固定窗口次数。 |
 | RedemptionManager / RedemptionTimelock | `redemption/RedemptionManager.sol` + `redemption/RedemptionTimelock.sol` | 已实现；非 Fork 回归通过 | `initiate/cancel/mature/completeRedemption`，不依赖 Hook 卸载回调。 |
 | ModuleLifecycleGuard | `governance/ModuleLifecycleGuard.sol` | 已实现；非 Fork 回归通过 | Account 继承并实际调用模块类型、Owner/self、受保护 Hook 检查。 |
-| Storage ownership | 各所属合约直接声明普通 struct/mapping 状态 | 已实现，待行为测试 | 独立合约天然拥有独立 storage；共享模块以 account 为 mapping key 隔离状态。 |
+| Storage ownership | 各所属合约直接声明普通 struct/mapping 状态 | 已实现并通过行为测试 | 独立合约天然拥有独立 storage；共享模块以 account 为 mapping key 隔离状态。 |
 | EntryPoint / Bundler | 外部依赖 | 未由本仓库实现 | 只定义 v0.7 交互接口，不复制 EntryPoint。 |
 
 ### 7.2 当前实现与验证状态
 
 - `forge build` 已使用 Solidity 0.8.27 成功完成。
-- `forge fmt --check` 当前失败，原因是 `test/fixtures/BaseTest.sol:36` 的已有行尾空格；本次文档任务未修改该测试文件。
-- `forge test` 的非 Fork 范围已覆盖单元、集成、e2e、fuzz、invariant 和安全测试；Fork 用例因 Mainnet RPC 连接超时未通过，实际结果见 [`./08-test-plan.md`](./08-test-plan.md)。
+- `forge fmt --check` 通过。
+- `forge test` 的非 Fork 范围已覆盖单元、集成、e2e、fuzz、invariant 和安全测试；Mainnet Fork 13 个用例通过，实际结果见 [`./08-test-plan.md`](./08-test-plan.md)。
 - 当前源码没有 Upgrade 合约；账户、Hook、PolicyManager、策略、Validator 和 Factory 均为不可升级部署。赎回与模块治理是 Account 内部继承的真实组件，不是独立部署的资产控制主体。
 
 ## 8. 安全假设
@@ -127,7 +127,7 @@
 | A-04 | 赎回在等待期内仍强制风控，到期后只能通过 Owner 完成逻辑旁路 | INV-08、T-13/T-14/T-15 |
 | A-05 | 状态布局、依赖版本和部署参数可复现 | [`./07-storage-version-spec.md`](./07-storage-version-spec.md)、T-24 |
 
-本地构建、单元/集成/e2e/fuzz/invariant、Fork 尝试结果和未重跑的历史 coverage/gas 记录已记录在 [`./08-test-plan.md`](./08-test-plan.md) 第 9 节；真实 EntryPoint/ERC-20 Fork 交互、真实广播、外部审计和生产发布仍未宣称完成。
+本地构建、单元/集成/e2e/fuzz/invariant、Mainnet Fork 和源码过滤后的 coverage 已记录在 [`./08-test-plan.md`](./08-test-plan.md) 第 9 节；真实广播和外部审计属于代码交付范围之外。
 
 ## 11. 规约文件导读
 
@@ -137,5 +137,5 @@
 - [`./05-risk-security-spec.md`](./05-risk-security-spec.md)：威胁模型、缓解方案和残余风险。
 - [`./06-tradeoff-decision.md`](./06-tradeoff-decision.md)：架构决策记录。
 - [`./07-storage-version-spec.md`](./07-storage-version-spec.md)：存储、依赖和发布可复现性。
-- [`./08-test-plan.md`](./08-test-plan.md)：完整验证计划，包含测试编号、当前实际结果和未完成项。
+- [`./08-test-plan.md`](./08-test-plan.md)：完整验证记录，包含测试编号、当前实际结果和交付边界。
 - [`./09-roadmap.md`](./09-roadmap.md)：分阶段实现、验证和发布计划。

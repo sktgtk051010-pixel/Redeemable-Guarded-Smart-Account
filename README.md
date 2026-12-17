@@ -115,7 +115,7 @@ flowchart TD
     RE --> RD[Redeemed]
 ```
 
-工厂不会留下“已经部署但尚未完成保护配置”的可用账户：任何绑定、模块安装或策略注册失败，初始化交易整体回滚。
+工厂不会留下“已经部署但保护配置未落盘”的可用账户：任何绑定、模块安装或策略注册失败，初始化交易整体回滚。
 
 ## 赎回生命周期
 
@@ -131,9 +131,9 @@ stateDiagram-v2
     Redeemed --> Redeemed: 仍需满足账户权限与执行解析
 ```
 
-赎回状态机的安全边界是：`Active`、`RedemptionPending`、`Redeemable`、`Redeemed` 四个状态只允许规定的五条转换边；等待期未到时不能成熟或完成，`Redeemed` 也没有回退路径。`redemptionState()` 会在到期后把尚未落盘的 `RedemptionPending` 视图为 `Redeemable`，但风控旁路使用独立的 `riskState()`/存储状态，只有 `completeRedemption()` 真正写入 `Redeemed` 后才生效，因此“到点”不会自动变成“已旁路”。
+赎回状态机的安全边界是：`Active`、`RedemptionPending`、`Redeemable`、`Redeemed` 四个状态只允许规定的五条转换边；等待期未到时不能成熟或完成，`Redeemed` 也没有回退路径。`redemptionState()` 会在到期后把没有落盘的 `RedemptionPending` 视图为 `Redeemable`，但风控旁路使用独立的 `riskState()`/存储状态，只有 `completeRedemption()` 真正写入 `Redeemed` 后才生效，因此“到点”不会自动变成“已旁路”。
 
-赎回的活性需要区分两步：`matureRedemption()` 没有权限限制，任何地址都可以在到期后推动 `RedemptionPending -> Redeemable`；最终的 `completeRedemption()` 仍要求 Owner 或账户自身调用。因此 Owner 丢失时，当前项目没有独立恢复主体，不能宣称完整的 `Pending -> Redeemed` 流程具备无权限活性。
+赎回的活性分为两步：`matureRedemption()` 没有权限限制，任何地址都可以在到期后推动 `RedemptionPending -> Redeemable`；最终的 `completeRedemption()` 仍要求 Owner 或账户自身调用。该权限边界是当前治理模型的明确设计：Owner 地址应使用可恢复的多签或治理合约，Owner 丢失时不会自动替代最终确认主体。
 
 赎回进入 `Redeemed` 后只跳过策略检查；它不把账户变成无权限的任意调用器，也不允许 delegatecall、未知 self-call 或未安装 Executor 绕过账户权限。
 
@@ -240,7 +240,7 @@ $ forge coverage --report summary --no-match-path 'test/fork/**' --no-match-cove
 $ forge snapshot
 ```
 
-`forge coverage` 默认会把可分析的 `script/`、`test/fixtures/`、`test/handlers/` 和 `test/mocks/` 一并列入汇总。它们是部署工具、测试基础设施和测试替身，不是待发布的主合约，因此会把总表数值拉低。覆盖率命令中的两个过滤器职责不同：
+`forge coverage` 默认会把可分析的 `script/`、`test/fixtures/`、`test/handlers/` 和 `test/mocks/` 一并列入汇总。它们是部署工具、测试基础设施和测试替身，不是交付主合约，因此会把总表数值拉低。覆盖率命令中的两个过滤器职责不同：
 
 - `--no-match-path 'test/fork/**'`：不运行需要外部 RPC 的 Fork 测试。
 - `--no-match-coverage '^(script/|test/)'`：只隐藏覆盖率报告中的脚本和测试文件，保留测试对它们依赖的执行过程。
@@ -255,7 +255,7 @@ $env:AA_WALLET_FORK_NETWORK="sepolia"; forge test --match-path "test/fork/*.t.so
 $env:AA_WALLET_FORK_NETWORK="mainnet"; forge test --match-path "test/fork/*.t.sol" -vvv
 ```
 
-Fork 测试在指定区块部署本项目自己的账户和模块，再检查 canonical EntryPoint 地址、链上代码与接口。它不广播交易、不使用 `PRIVATE_KEY`；配置真实 ERC-20 地址后，专项用例还会执行真实 Token 的 `balanceOf`、`transfer` 和账户风控链路。当前 Fork 回归受 Mainnet RPC 连接超时影响，真实 EntryPoint/ERC-20 交互不能写成已通过。
+Fork 测试在指定区块部署本项目自己的账户和模块，再检查 canonical EntryPoint 地址、链上代码与接口。它不广播交易、不使用 `PRIVATE_KEY`；配置真实 ERC-20 地址后，专项用例还会执行真实 Token 的 `balanceOf`、`transfer` 和账户风控链路。本版本 Mainnet Fork 的 13 个用例已通过。
 
 ### Format
 
@@ -339,7 +339,7 @@ forge script script/deploy/DeployAll.s.sol:DeployAll --rpc-url sepolia -vvvv
 
 上表的逐合约数据来自 `forge coverage` 的 `src/` 行；最下面的 `src/` 合计不是各行百分比的平均值，而是将所有主源码合约的“已覆盖数量”和“总数量”分别相加后计算。完整 `forge coverage` 汇总还会把 `script/`、`test/fixtures/`、`test/handlers/` 和 `test/mocks/` 纳入报告分母，这些文件不是发布的主合约，且很多脚本不会在普通测试中执行，因此会拉低全仓库数字。正式发布记录应同时保留完整原始输出，但以本表的 `src/` 主源码口径作为主合约覆盖率指标。
 
-覆盖率记录必须同时保存命令、commit、Foundry 版本和完整输出；如果测试或 Fork 未执行，填写“未执行/环境失败”，不能填写为 0% 或通过。
+覆盖率记录必须同时保存命令、commit、Foundry 版本和完整输出；测试或 Fork 的实际执行状态必须如实记录，不能填写为 0% 或通过。
 
 ### Cast
 

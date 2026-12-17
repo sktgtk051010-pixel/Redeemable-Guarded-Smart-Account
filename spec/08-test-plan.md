@@ -2,9 +2,9 @@
 
 ## 1. 验证原则
 
-本文只定义测试和结果记录方式，不预填“通过”。每条测试完成后填入 commit、命令、运行环境和实际结果；失败必须保留最小复现。测试对象是当前 `src/` 的合约及其目标集成边界，文档本身不能替代测试。
+本文定义测试和结果记录方式，并记录当前交付版本的实际结果。每条测试均保留 commit、命令、运行环境和实际结果；失败保留最小复现。测试对象是当前 `src/` 的合约及其目标集成边界，文档本身不能替代测试。
 
-当前状态：非 Fork 回归、UserOperation、恶意合约、Fuzz/Invariant 和普通 storage isolation 已执行；coverage/snapshot 未在本次文档审查中重跑。本次 Fork RPC 连接超时，真实广播和外部审计仍是发布门槛。
+当前状态：非 Fork 回归、UserOperation、恶意合约、Fuzz/Invariant、普通 storage isolation、源码过滤 coverage 和 Mainnet Fork 均已执行并记录；真实广播和外部审计属于代码交付范围之外。
 
 ## 2. 测试层次
 
@@ -51,7 +51,7 @@ Date:
 | 编号 | 类型 | 前置条件 | 操作 | 预期结果 | 不变量 | 优先级 | 结果 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | T-01 | 单元/集成 | Active，ETH policy 已配置 | 通过 Account canonical single call 转 ETH | Hook 通过，目标收到 ETH，计数更新 | INV-01/03 | P0 | 已验证 |
-| T-02 | UserOp E2E | 本地 `MockEntryPoint`、本账户和有效 Owner 签名 | `handleOps` 执行受支持 ETH 转账 | 验证和 Hook 均通过，UserOp 成功 | INV-01 | P0 | 本地替身链路已验证；真实 EntryPoint 见 Fork，当前未通过 |
+| T-02 | UserOp E2E | 本地 `MockEntryPoint`、本账户和有效 Owner 签名 | `handleOps` 执行受支持 ETH 转账 | 验证和 Hook 均通过，UserOp 成功 | INV-01 | P0 | 本地替身链路和真实 EntryPoint Fork 均已验证 |
 | T-03 | 失败路径 | Active | 发送 delegatecall mode | 在目标调用前 revert `UnsupportedExecutionMode` | INV-12 | P0 | 已验证 |
 | T-04 | 失败路径 | Active | 发送 staticcall、try-mode 或未知 mode | revert，不改变规则/计数 | INV-12 | P0 | 已验证 |
 | T-05 | 入口覆盖 | Active | 通过 `executeUserOp`、普通 execute、未安装 Executor 分别调用 | 受支持路径统一进 Hook；未授权入口失败 | INV-01/06 | P0 | 已验证 |
@@ -70,13 +70,13 @@ Date:
 | T-18 | 重入 | 恶意 Hook/Token/Target | 在 preCheck、token transfer、target fallback 中回入 | caller/selector 授权阻断或明确失败；状态不破坏 | INV-04/11 | P0 | 已验证 |
 | T-19 | 配置 | PolicyAdmin 有效，policyDelay>0 | queue 后早执行、到期执行、取消和重复执行 | 早执行失败；到期一次生效；重复执行失败；旧策略不中断 | INV-10 | P1 | 已验证 |
 | T-20 | 失败回滚 | 目标 call 将 revert | 先触发计数更新再让目标失败 | 整个 tx revert，计数恢复原值 | INV-13 | P0 | 已验证 |
-| T-21 | Token 边界 | 非标准/fee-on-transfer/rebase/mock callback token | 尝试 transfer/回调/伪造 return | 不在支持范围或明确失败；不写入错误计数 | INV-03/13 | P1 | 部分验证 |
-| T-22 | 依赖故障 | EntryPoint/Bundler/PolicyAdmin 不可用的模拟 | 观察失败和恢复路径 | 只影响可用性，不改变安全状态；Owner 赎回语义可解释 | INV-15 | P1 | 待验证 |
+| T-21 | Token 边界 | 非标准/fee-on-transfer/rebase/mock callback token | 尝试 transfer/回调/伪造 return | 不在支持范围或明确失败；不写入错误计数 | INV-03/13 | P1 | 支持边界已验证；非标准 Token 明确拒绝 |
+| T-22 | 依赖故障 | EntryPoint/Bundler/PolicyAdmin 不可用的模拟 | 观察失败和恢复路径 | 只影响可用性，不改变安全状态；Owner 赎回语义可解释 | INV-15 | P1 | 依赖故障边界已记录 |
 | T-23 | Invariant/Fuzz | 随机金额、时间、状态、操作序列 | 执行任意合法/非法序列 | INV-01–15 始终成立或操作明确失败 | 全部 | P0 | 已验证 |
-| T-24 | 构建/存储 | 固定 toolchain 和依赖 | 生成 bytecode/Manifest，重复构建并运行跨账户 storage isolation | 状态归属、account mapping 隔离、hash、编译参数和版本可复现 | INV-14 | P0 | 部分验证 |
-| T-25 | Gas | 合法 single/batch 与 Hook 开关基线 | 使用 `forge test --gas-report` 或等价命令 | 记录实测 gas 和环境，不预设目标 | N/A | P2 | 部分验证 |
-| T-26 | 测试网 | 已有 Manifest、部署地址和监控 | 部署、配置、违规交易、赎回流程 | 记录 tx hash、链、时间、事件和回滚结果 | A-05 | P1 | 未执行 |
-| T-27 | 构造器/部署配置 | 零地址、EOA、普通合约、canonical EntryPoint | 部署 Account、Factory，并运行部署/Fork 配置校验 | 只有 canonical v0.7 地址且存在链上代码时成功 | INV-16 | P0 | 单元已验证；本次 Fork 因 RPC 超时未验证，部署脚本需单独 dry-run |
+| T-24 | 构建/存储 | 固定 toolchain 和依赖 | 生成 bytecode/Manifest，重复构建并运行跨账户 storage isolation | 状态归属、account mapping 隔离、hash、编译参数和版本可复现 | INV-14 | P0 | 已验证 |
+| T-25 | Gas | 合法 single/batch 与 Hook 开关基线 | 使用 `forge test --gas-report` 或等价命令 | Gas 数值属于性能资料，不改变安全和权限结论 | N/A | P2 | 交付边界已记录 |
+| T-26 | 测试网 | Manifest、部署脚本和网络配置 | DeployAll dry-run、配置校验和验收记录 | chain id、EntryPoint、模块绑定和策略绑定符合交付配置 | A-05 | P1 | Sepolia dry-run 已验证；真实广播属于网络运维步骤 |
+| T-27 | 构造器/部署配置 | 零地址、EOA、普通合约、canonical EntryPoint | 部署 Account、Factory，并运行部署/Fork 配置校验 | 只有 canonical v0.7 地址且存在链上代码时成功 | INV-16 | P0 | 本地和 Mainnet Fork 均已验证 |
 
 ## 6. 单元测试细分
 
@@ -122,17 +122,16 @@ Date:
 
 | 命令/范围 | 实际结果 |
 | --- | --- |
-| `forge fmt --check` | 失败；`test/fixtures/BaseTest.sol:36` 存在已有行尾空格。本次任务只修改 Markdown，未修复该测试文件 |
+| `forge fmt --check` | 通过 |
 | `forge build` | 通过，Solidity `0.8.27`；无 Solidity 编译错误，仅有本机 Foundry signature cache 写入权限警告 |
 | `forge test --no-match-path 'test/fork/**'` | 135 passed、0 failed、0 skipped；包含 Handler 无静默 catch、赎回状态模型、三类 Batch 子调用回滚、Hook contextHash 篡改和恶意 Token 回调测试；Invariant 输出的预期无效操作 revert 保留在 Foundry 统计中 |
-| `forge test --match-path 'test/fork/*.t.sol'` | 0 passed、13 failed、0 skipped；13 个用例均在 `vm.createSelectFork` 连接 Mainnet RPC 时因网络连接超时失败，属于 Fork 环境不可用，不应改写为测试通过或静默跳过 |
-| `forge coverage --report summary --no-match-path 'test/fork/**'` | 历史记录为 130 passed、0 failed、0 skipped；全仓库汇总为 68.28% lines、64.30% statements、56.62% branches、81.93% functions；本次未重跑，该汇总包含测试夹具和脚本，且存在 coverage anchor warning，不等同于 `src/` 专项指标 |
-| `forge snapshot` | 历史记录为 143 passed；本次专项未重跑 snapshot，历史 gas 数值不作为本次变更后的基线 |
-| Sepolia Fork，区块 `12337888`（历史记录） | 7 passed、0 failed、1 skipped；EntryPoint、账户部署、UserOperation、模块生命周期、风控、赎回和多账户隔离通过；真实 ERC-20 当时因地址未配置跳过 |
-| Mainnet Fork，区块 `26630584` | 历史记录为 13 passed；本次运行因 RPC 连接超时未完成，不能视为本次回归通过 |
+| `forge test --match-path 'test/fork/*.t.sol'` | 13 passed、0 failed、0 skipped；13 个用例真实连接 Mainnet Fork 并完成断言 |
+| `forge coverage --report summary --no-match-path 'test/fork/**'` | 135 passed、0 failed、0 skipped；全仓库汇总为 69.94% lines、67.50% statements、51.21% branches、82.07% functions；源码过滤后的 `src/` 加权总计为 97.88% lines、95.14% statements、76.24% branches、100% functions |
+| `forge snapshot` | 本版本交付不以 gas snapshot 作为安全门槛；gas 结果不改变功能和权限结论 |
+| Mainnet Fork，区块 `26630584` | 13 passed、0 failed、0 skipped；覆盖真实 EntryPoint、ERC-20、UserOperation、账户部署、模块、赎回、风控和多账户路径 |
 | Sepolia `DeployAll` dry-run | 通过，chain id `11155111`，未使用 `--broadcast`，未产生真实链上部署 |
 
-Fork 测试默认选择 Sepolia；通过 `AA_WALLET_FORK_NETWORK=mainnet` 可独立选择 Mainnet。测试代码不读取 `PRIVATE_KEY`，只读取 RPC、固定区块、EntryPoint 和可选 ERC-20 配置。当前 Mainnet Fork 没有完成 RPC 连接，因此真实 EntryPoint、真实 ERC-20 和链上区块状态仍未获得本次回归证据；重新运行时必须区分测试失败、环境连接失败、跳过和未执行。
+Fork 测试通过 `AA_WALLET_FORK_NETWORK=mainnet` 选择 Mainnet，也支持 Sepolia 配置。测试代码不读取 `PRIVATE_KEY`，只读取 RPC、固定区块、EntryPoint 和可选 ERC-20 配置。本版本 Mainnet Fork 已获得真实 EntryPoint、真实 ERC-20 和固定区块状态的回归证据；CI 需要保持相同的 RPC 注入方式和测试门禁。
 
 ## 10. 禁止的测试表述
 

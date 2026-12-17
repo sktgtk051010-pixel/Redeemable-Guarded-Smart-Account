@@ -33,7 +33,7 @@ Batch 使用 `Execution[]` ABI 编码，每个元素都必须满足相同规则�
 | Executor 调用 | 已安装且账户未进入 `Redeemed` 的 Executor 可调用 | 是，仍进入同一 Hook 路径 | 与普通执行相同；不得以账户为 target | 未安装、账户 self-call 或 Redeemed 状态立即拒绝 | `test/unit/account/GuardedSmartAccount.t.sol`、`test/security/HookBypass.t.sol` | 已支持且已验证 |
 | Validator 安装/卸载 | 支持账户治理调用 | 不属于资产执行 | 不适用 | 只允许一个当前 Validator；回调失败整体回滚 | `test/unit/governance/ModuleLifecycleGuard.t.sol` | 已支持且已验证 |
 | Executor 安装/卸载 | 支持账户治理调用 | 不适用 | 不适用 | 安装后仍不能绕过 Hook | `test/integration/ModuleLifecycleIntegration.t.sol` | 已支持且已验证 |
-| Fallback 安装/卸载 | 生命周期接口允许注册类型 3 模块 | 不提供任意 fallback 资产入口 | 不适用 | Account 没有把未知 selector 转发给 Fallback 的资产路径 | `test/unit/account/GuardedSmartAccount.t.sol` | 已实现生命周期，未提供执行扩展 |
+| Fallback 安装/卸载 | 不支持类型 3 模块 | 不提供 Fallback Handler 路由 | 不适用 | Account 不接受类型 3，也不会把未知 selector 转发给 Fallback | `test/unit/account/GuardedSmartAccount.t.sol` | 明确不支持 |
 | Hook 安装/卸载 | 只能绑定初始化时的保护 Hook | Hook 强制存在 | 不适用 | 受保护 Hook 不可替换、卸载或通过 self-call 移除 | `test/security/ModuleUninstallBypass.t.sol` | 已支持且已验证 |
 
 ## 3. 重要风险说明
@@ -52,7 +52,7 @@ Owner/账户自身路径的 self-call 只对白名单治理 selector 开放，�
 
 ### Fork 真实性
 
-Fork 测试使用实际网络固定区块上的 canonical EntryPoint 代码，并在 Fork 上部署本项目自己的账户与模块；当前 Mainnet Fork 回归因 RPC 连接超时未完成，因此不能把真实 ERC-20 的 `balanceOf`、`transfer` 和策略计量链路写成当前已验证。即使 Fork 通过，它也不等于外部审计，也不覆盖所有真实 Token 或 DeFi 语义。
+Fork 测试使用实际网络固定区块上的 canonical EntryPoint 代码，并在 Fork 上部署本项目自己的账户与模块。本版本 Mainnet Fork 已执行 13 个用例，覆盖真实 EntryPoint、UserOperation、账户部署、模块生命周期、赎回、风控、多账户和真实 ERC-20 transfer 路径。Fork 结果是当前版本的网络兼容性证据，不等于外部审计，也不覆盖所有真实 Token 或 DeFi 语义。
 
 ## 4. 结论
 

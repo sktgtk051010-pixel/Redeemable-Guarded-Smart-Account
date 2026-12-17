@@ -154,7 +154,7 @@ FrequencyLimitPolicy.WindowCountExceeded(address asset, uint256 nextCount, uint2
 PolicyManager.InvalidHookContext()
 ```
 
-`Blacklisted*` 是为保持既有 ABI 兼容而保留的错误名称；新代码中的策略模块统一称为 `DenylistPolicy`。账户绑定、策略延迟/待处理状态、受保护 Hook 安装/卸载和赎回状态机等特殊条件使用就地 `require + 英文字符串`，例如 `Policy update delay has not elapsed`、`The protected hook cannot be uninstalled` 和 `Redemption timelock has not matured`。
+`Blacklisted*` 是为保持既有 ABI 兼容而保留的错误名称；新代码中的策略模块统一称为 `DenylistPolicy`。账户绑定、策略延迟/待生效状态、受保护 Hook 安装/卸载和赎回状态机等特殊条件使用就地 `require + 英文字符串`，例如 `Policy update delay has not elapsed`、`The protected hook cannot be uninstalled` 和 `Redemption timelock has not matured`。
 
 ## 5. `PolicyManager` 与独立策略模块
 
@@ -216,7 +216,7 @@ PolicyInput {
 1. 所有外部状态改变函数必须有显式 caller 检查，或在规约中明确标注为 permissionless（当前仅 `matureRedemption` 属于公开成熟记录入口），不依赖“只有前端会调用”。
 2. Hook 的 `preCheck` 不得在调用账户前执行危险状态变更或可重入外部调用。
 3. 目标调用只在 Hook 完成且账户已确认支持该 mode 后发生。
-4. 任何“成功”结论都必须等待测试实际运行；本文件不代表实现已完成。
+4. “成功”结论以本文件和 `08-test-plan.md` 的实际运行记录为准；本文件与当前源码保持同步。
 
 ## 8. 逻辑组件到源码映射
 
@@ -231,7 +231,7 @@ PolicyInput {
 | FrequencyLimitPolicy | `policies/FrequencyLimitPolicy.sol` | `setFrequencyPolicy`、`frequencyPolicy`、`check` | 独立部署并维护次数窗口 |
 | RedemptionManager/Timelock | `redemption/RedemptionManager.sol` + `RedemptionTimelock.sol` | `initiate/cancel/mature/completeRedemption` | Account 内部继承 |
 | ModuleLifecycleGuard | `governance/ModuleLifecycleGuard.sol` | `installModule`、`uninstallModule` 的内部约束 | Account 实际继承并调用 |
-| Storage ownership | 各业务合约自身 | 普通 Solidity struct/mapping；共享模块以 account 为 key | 已实现，待 storage isolation 行为测试 |
+| Storage ownership | 各业务合约自身 | 普通 Solidity struct/mapping；共享模块以 account 为 key | 已实现并通过 storage isolation 行为测试 |
 
 ## 9. 失败回滚与跨模块调用
 
@@ -239,4 +239,4 @@ Factory 初始化先写账户状态，再调用 Validator/Hook `onInstall`；Hoo
 
 `RiskControlHook.postCheck` 解码 `account`、原始调用者、`value`、`mode` 和执行数据，并重新计算后比较 `contextHash`；同时确认 `account == msg.sender`。它不做外部调用，也不修改计数。不同账户通过 Account、Hook、PolicyManager 和三个策略的账户级 mapping 隔离；不能把一个账户的策略、Owner 或窗口计数解释为另一个账户的状态。
 
-注意：当前 `ExecutionDecoder.contextFor` 将传入的 `value` 写入 `RiskContext.value`；实际调用链由 Account/Hook 传入的是外层账户调用的 `msg.value`，而目标子调用的 ETH 数量存放在 `Execution.value` 并用于目标调用。当前三个策略不读取 `RiskContext.value`，所以本项未形成已确认的限额绕过，但它是源码语义与“每个目标执行的 value”文档描述之间的已知差异，后续若策略使用该字段必须先统一定义并补测试。
+`ExecutionDecoder.contextFor` 将传入的 `value` 写入 `RiskContext.value`；实际调用链由 Account/Hook 传入的是外层账户调用的 `msg.value`，而目标子调用的 ETH 数量存放在 `Execution.value` 并用于目标调用。当前三个策略使用 `context.amount` 进行资产计量，`RiskContext.value` 不表示单个目标子调用金额。

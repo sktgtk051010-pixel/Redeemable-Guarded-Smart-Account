@@ -182,7 +182,7 @@ forge test --no-match-path 'test/fork/**'
 forge test --match-path 'test/fork/*.t.sol'
 ```
 
-最近一次本地回归记录为 2026-12-17：`forge build` 和非 Fork 回归测试通过，结果为 135 passed、0 failed、0 skipped；`forge fmt --check` 因已有的 `test/fixtures/BaseTest.sol:36` 行尾空格返回失败，本任务未修改测试文件；Fork 测试实际启动但 13 个用例均因 Mainnet RPC 连接超时失败，不能视为 Fork 回归通过，详情见 [`spec/08-test-plan.md`](./spec/08-test-plan.md)。
+最近一次本地回归记录为 2026-12-17：`forge fmt --check`、`forge build`、非 Fork 回归和 Fork 回归均通过；非 Fork 为 135 passed、0 failed、0 skipped，Fork 为 13 passed、0 failed、0 skipped。覆盖率必须按下方“主源码口径”读取，不能把脚本、测试夹具和 Mock 纳入主源码指标。
 
 ## 当前边界
 
@@ -236,9 +236,16 @@ $ forge test --no-match-path 'test/fork/**'
 
 ```shell
 $ forge test --gas-report
-$ forge coverage --report summary
+$ forge coverage --report summary --no-match-path 'test/fork/**' --no-match-coverage '^(script/|test/)'
 $ forge snapshot
 ```
+
+`forge coverage` 默认会把可分析的 `script/`、`test/fixtures/`、`test/handlers/` 和 `test/mocks/` 一并列入汇总。它们是部署工具、测试基础设施和测试替身，不是待发布的主合约，因此会把总表数值拉低。覆盖率命令中的两个过滤器职责不同：
+
+- `--no-match-path 'test/fork/**'`：不运行需要外部 RPC 的 Fork 测试。
+- `--no-match-coverage '^(script/|test/)'`：只隐藏覆盖率报告中的脚本和测试文件，保留测试对它们依赖的执行过程。
+
+项目发布时使用 `src/` 主源码覆盖率作为正式指标，并保留完整仓库汇总作为附录诊断信息。不能平均各合约的百分比；应按 Foundry 输出的“已覆盖数量/总数量”加权计算。最近一次非 Fork 运行的 `src/` 主源码口径为：Lines `646/660 = 97.88%`、Statements `725/762 = 95.14%`、Branches `154/202 = 76.24%`、Functions `143/143 = 100.00%`。这些数字描述代码执行情况，不等于安全审计或不变量覆盖证明。
 
 ### Fork 测试
 
@@ -278,6 +285,61 @@ forge script script/deploy/DeployAll.s.sol:DeployAll --rpc-url sepolia -vvvv
 ```
 
 部署脚本默认只做 dry-run；确认参数后再显式追加 `--broadcast`。Fork 测试只读取 RPC 与 fork 配置，不读取 `PRIVATE_KEY`。
+
+#### Sepolia 部署记录
+
+项目当前只记录测试网部署；部署完成后将下表中的 `TBD` 替换为实际地址、交易哈希和区块号。`ModuleLifecycleGuard`、`RedemptionManager` 和 `RedemptionTimelock` 是账户继承的内部组件，不是单独部署的合约，不应填写独立地址。
+
+| 合约或角色 | 地址 | 部署交易哈希 | 区块号 | 备注 |
+| --- | --- | --- | --- | --- |
+| ERC-4337 v0.7 EntryPoint | `0x0000000071727De22E5E9d8BAf0edAc6f37da032` | 外部既有部署 | TBD | canonical EntryPoint |
+| Owner 多签 | TBD | N/A | N/A | 账户执行、模块治理和赎回权限 |
+| PolicyAdmin 多签 | TBD | N/A | N/A | 仅负责延迟策略配置，建议与 Owner 分离 |
+| OwnerValidator | TBD | TBD | TBD | `DeployAll` 输出 |
+| RiskControlHook | TBD | TBD | TBD | `DeployAll` 输出 |
+| PolicyManager | TBD | TBD | TBD | `DeployAll` 输出 |
+| DenylistPolicy | TBD | TBD | TBD | 由 PolicyManager 构造 |
+| AmountLimitPolicy | TBD | TBD | TBD | 由 PolicyManager 构造 |
+| FrequencyLimitPolicy | TBD | TBD | TBD | 由 PolicyManager 构造 |
+| GuardedAccountFactory | TBD | TBD | TBD | `DeployAll` 输出 |
+| GuardedSmartAccount 示例账户 | TBD | TBD | TBD | `DeployAll` 输出 |
+
+#### 部署后验证与覆盖率记录
+
+| 项目 | 结果 | 命令或证据 |
+| --- | --- | --- |
+| 网络 | Sepolia (`11155111`) | `DeployAll` 部署输出 |
+| 部署 commit | TBD | `git rev-parse HEAD` |
+| 部署时间 | TBD | 记录 UTC 时间 |
+| 部署 Manifest | TBD | `DeployAll` 广播后生成的 Manifest |
+| `forge fmt --check` | TBD | 格式门禁 |
+| `forge build` | TBD | 编译结果 |
+| 非 Fork 测试 | TBD | `forge test --no-match-path 'test/fork/**'` |
+| Fork 测试 | TBD | `forge test --match-path 'test/fork/*.t.sol'` |
+
+#### 主源码逐合约覆盖率
+
+| 主源码文件 | Lines | Statements | Branches | Functions |
+| --- | ---: | ---: | ---: | ---: |
+| `src/account/AccountExecutionGuard.sol` | 100.00% (23/23) | 100.00% (28/28) | 100.00% (5/5) | 100.00% (3/3) |
+| `src/account/GuardedAccountFactory.sol` | 100.00% (41/41) | 93.48% (43/46) | 60.00% (6/10) | 100.00% (8/8) |
+| `src/account/GuardedSmartAccount.sol` | 96.30% (130/135) | 89.68% (139/155) | 51.43% (18/35) | 100.00% (33/33) |
+| `src/governance/ModuleLifecycleGuard.sol` | 94.12% (16/17) | 96.30% (26/27) | 90.00% (9/10) | 100.00% (3/3) |
+| `src/hooks/RiskControlHook.sol` | 95.95% (71/74) | 97.00% (97/100) | 70.83% (17/24) | 100.00% (12/12) |
+| `src/libraries/EntryPointConfig.sol` | 100.00% (3/3) | 100.00% (4/4) | 100.00% (1/1) | 100.00% (1/1) |
+| `src/libraries/ExecutionDecoder.sol` | 98.00% (98/100) | 96.97% (128/132) | 77.78% (14/18) | 100.00% (19/19) |
+| `src/policies/AmountLimitPolicy.sol` | 100.00% (35/35) | 97.06% (33/34) | 80.00% (12/15) | 100.00% (7/7) |
+| `src/policies/DenylistPolicy.sol` | 100.00% (19/19) | 94.12% (16/17) | 87.50% (7/8) | 100.00% (7/7) |
+| `src/policies/FrequencyLimitPolicy.sol` | 100.00% (31/31) | 100.00% (30/30) | 83.33% (10/12) | 100.00% (7/7) |
+| `src/policies/PolicyManager.sol` | 98.91% (91/92) | 94.57% (87/92) | 81.82% (27/33) | 100.00% (21/21) |
+| `src/redemption/RedemptionManager.sol` | 100.00% (42/42) | 94.44% (34/36) | 87.50% (14/16) | 100.00% (11/11) |
+| `src/redemption/RedemptionTimelock.sol` | 100.00% (7/7) | 100.00% (9/9) | 100.00% (2/2) | 100.00% (2/2) |
+| `src/validators/OwnerValidator.sol` | 95.12% (39/41) | 98.08% (51/52) | 92.31% (12/13) | 100.00% (9/9) |
+| **`src/` 主源码合计（按覆盖数量加权）** | **97.88% (646/660)** | **95.14% (725/762)** | **76.24% (154/202)** | **100.00% (143/143)** |
+
+上表的逐合约数据来自 `forge coverage` 的 `src/` 行；最下面的 `src/` 合计不是各行百分比的平均值，而是将所有主源码合约的“已覆盖数量”和“总数量”分别相加后计算。完整 `forge coverage` 汇总还会把 `script/`、`test/fixtures/`、`test/handlers/` 和 `test/mocks/` 纳入报告分母，这些文件不是发布的主合约，且很多脚本不会在普通测试中执行，因此会拉低全仓库数字。正式发布记录应同时保留完整原始输出，但以本表的 `src/` 主源码口径作为主合约覆盖率指标。
+
+覆盖率记录必须同时保存命令、commit、Foundry 版本和完整输出；如果测试或 Fork 未执行，填写“未执行/环境失败”，不能填写为 0% 或通过。
 
 ### Cast
 

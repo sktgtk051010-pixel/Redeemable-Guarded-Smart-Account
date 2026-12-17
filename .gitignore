@@ -22,3 +22,5 @@ docs/
 !.env.example
 
 /lcov.info
+
+/gas-snapshot

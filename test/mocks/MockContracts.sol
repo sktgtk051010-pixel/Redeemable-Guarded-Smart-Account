@@ -280,19 +280,6 @@ contract MockExecutor is IERC7579Module {
     }
 }
 
-contract MockFallbackModule is IERC7579Module {
-    // 提供测试用的辅助接口或模拟调用
-    function isModuleType(uint256 moduleTypeId) external pure returns (bool) {
-        return moduleTypeId == 3;
-    }
-
-    // 提供测试用的辅助接口或模拟调用
-    function onInstall(bytes calldata) external {}
-
-    // 提供测试用的辅助接口或模拟调用
-    function onUninstall(bytes calldata) external {}
-}
-
 contract MockValidatorModule is IERC7579Module {
     uint256 public constant MODULE_TYPE_VALIDATOR = 1;
     bool public shouldRevert;

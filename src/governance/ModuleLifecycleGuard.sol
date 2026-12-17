@@ -4,7 +4,7 @@ pragma solidity 0.8.27;
 import {CommonErrors} from "../libraries/CommonErrors.sol";
 
 /// @title ModuleLifecycleGuard
-/// @notice 账户内部的 Validator、Executor、Fallback 和 Hook 模块生命周期约束。
+/// @notice 账户内部的 Validator、Executor 和 Hook 模块生命周期约束。
 abstract contract ModuleLifecycleGuard {
     error ModuleAlreadyInstalled(uint256 moduleTypeId, address module);
     error ModuleNotInstalled(uint256 moduleTypeId, address module);
@@ -13,8 +13,6 @@ abstract contract ModuleLifecycleGuard {
     uint256 internal constant MODULE_TYPE_VALIDATOR = 1;
     /// @notice ERC-7579 Executor 模块类型编号。
     uint256 internal constant MODULE_TYPE_EXECUTOR = 2;
-    /// @notice ERC-7579 Fallback 模块类型编号。
-    uint256 internal constant MODULE_TYPE_FALLBACK = 3;
     /// @notice ERC-7579 Hook 模块类型编号。
     uint256 internal constant MODULE_TYPE_HOOK = 4;
 
@@ -68,7 +66,10 @@ abstract contract ModuleLifecycleGuard {
      */
     function _validateInstall(uint256 moduleTypeId, address module) internal view {
         if (module == address(0)) revert CommonErrors.InvalidModule(module);
-        if (moduleTypeId < MODULE_TYPE_VALIDATOR || moduleTypeId > MODULE_TYPE_HOOK) {
+        bool supported = moduleTypeId == MODULE_TYPE_VALIDATOR
+            || moduleTypeId == MODULE_TYPE_EXECUTOR
+            || moduleTypeId == MODULE_TYPE_HOOK;
+        if (!supported) {
             revert CommonErrors.UnsupportedModuleType(moduleTypeId);
         }
         if (_isInstalled(moduleTypeId, module)) {

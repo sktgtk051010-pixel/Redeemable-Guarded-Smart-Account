@@ -1,6 +1,6 @@
 # 基于 ERC-4337 + ERC-7579 的可赎回刚性风控智能账户
 
-一个面向工程开发、测试和网络验证的模块化智能账户实现。项目以 ERC-4337 v0.7 形状接入 UserOperation，以 ERC-7579 模块模型组织 Validator、Executor、Fallback 和 Hook，并在账户执行层强制接入风险策略与赎回时间锁。
+一个面向工程开发、测试和网络验证的模块化智能账户实现。项目以 ERC-4337 v0.7 形状接入 UserOperation，以 ERC-7579 模块模型组织 Validator、Executor 和 Hook，并在账户执行层强制接入风险策略与赎回时间锁。当前账户未实现 Fallback Handler 路由，因此不支持模块类型 3。
 
 > 当前项目是可复现的合约工程，不是安全审计报告，也不构成资产安全保证。
 
@@ -15,7 +15,7 @@
 - `src/hooks/`：强制执行入口 `RiskControlHook`
 - `src/policies/`：`PolicyManager`、denylist、金额限额、频率限额策略
 - `src/redemption/`：账户内部的赎回状态机与时间锁
-- `src/governance/`：Validator、Executor、Fallback、Hook 的模块生命周期约束
+- `src/governance/`：Validator、Executor、Hook 的模块生命周期约束
 - `src/libraries/`、`src/interfaces/`：执行解码、错误/事件和接口边界；状态由各所属合约直接声明为普通 Solidity storage
 - `test/`：Foundry 测试；`docs/`、`spec/`：研究材料和工程规约
 
@@ -24,7 +24,7 @@
 ## 核心功能
 
 - ERC-4337 v0.7 形状的 `validateUserOp`、EntryPoint 校验和 UserOperation 执行链路。
-- ERC-7579 风格的 Validator、Executor、Fallback、Hook 模块生命周期管理。
+- ERC-7579 风格的 Validator、Executor、Hook 模块生命周期管理；Fallback 模块类型 3 明确不支持。
 - 账户执行前统一进入 Risk Hook；非治理执行依次经过 denylist、金额限额和频率限额策略。
 - `Active -> RedemptionPending -> Redeemable -> Redeemed` 的赎回时间锁状态机。
 - `CREATE2` 账户工厂、原子初始化和受保护 Hook 的不可移除约束。

@@ -4,7 +4,7 @@
 
 本文定义接口级规约并标注当前 `src/` 的实现归属。下列 Solidity 片段与当前源码保持一致；源码已经通过 `forge build`，本地动态安全测试已覆盖 Executor self-call 和 Redeemed 状态边界。所有名称必须与 [`./04-permission-invariants.md`](./04-permission-invariants.md)、[`./08-test-plan.md`](./08-test-plan.md) 保持一致。
 
-模块类型沿用 ERC-7579：Validator `1`、Executor `2`、Fallback `3`、Hook `4`。
+当前账户支持 ERC-7579 的 Validator `1`、Executor `2` 和 Hook `4`；Fallback `3` 为可选能力，当前未实现，因此不支持。
 
 ## 2. `GuardedSmartAccount`
 
@@ -62,8 +62,8 @@ function isRiskBypassed() external view returns (bool);
 | `initialize` | 仅 Factory initializer | 写入 Owner、Validator、Hook、PolicyManager、PolicyAdmin 和延时 | 零地址、重复初始化、延时为零、模块类型不符或策略注册失败 |
 | `execute` | EntryPoint/账户内部授权 | 由 Hook 先校验，再执行目标调用 | 未授权 caller、不支持 mode、Hook/目标失败 |
 | `executeFromExecutor` | 已安装的 Executor | 仅允许非账户目标的普通资产操作；由 Hook 和 PolicyManager 校验 | 未安装、账户 self-call、账户已 Redeemed、mode/策略/目标失败 |
-| `installModule` | Owner 或账户自身 | 允许 Validator/Executor/Fallback；Hook 只能是初始化时绑定的实例 | 类型不支持、重复安装、替换受保护 Hook、回调失败 |
-| `uninstallModule` | Owner 或账户自身 | 可移除已安装的非受保护 Validator、Executor 或 Fallback | Hook 永久受保护、模块不存在、回调失败 |
+| `installModule` | Owner 或账户自身 | 允许 Validator/Executor；Hook 只能是初始化时绑定的实例 | 类型不支持、重复安装、替换受保护 Hook、回调失败 |
+| `uninstallModule` | Owner 或账户自身 | 可移除已安装的非受保护 Validator 或 Executor | Hook 永久受保护、模块不存在、回调失败 |
 | `initiateRedemption` | Owner | Active → Pending，记录 `redeemAfter` | 非 Active、延时溢出或时间参数非法 |
 | `cancelRedemption` | Owner | Pending → Active | 非 Pending 或已成熟 |
 | `matureRedemption` | 任意外部 caller | Pending → Redeemable（仅到期） | 未到期、非 Pending |

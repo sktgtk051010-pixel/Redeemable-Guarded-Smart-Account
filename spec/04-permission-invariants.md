@@ -25,7 +25,7 @@
 | INV-03 | 单笔金额、固定窗口金额和次数在同一资产单位下计算，不能因 batch 拆分绕过 | 当前 policy enabled | 时间戳单调且 EVM 算术检查正确 | 整数溢出、不同 decimals、batch 只检查总额或只检查单项 | 边界/fuzz/invariant | T-07,T-08,T-09 |
 | INV-04 | RiskControlHook 与三个策略不具备转移账户资产、修改 Owner、安装或卸载模块的权限 | 所有状态 | 账户没有给模块隐式 self-call 权限 | Hook/Policy 通过回调或账户自调用提升权限 | 权限矩阵、恶意模块、代码审查 | T-17,T-18 |
 | INV-05 | `uninstallModule(TYPE_HOOK, riskHook)` 在 Redeemed 前后均不能通过普通卸载成功 | Hook 已安装 | 账户模块注册表按项目语义执行 | Owner batch/self-call/Executor 调用卸载 | 正常/攻击路径测试 | T-10,T-11,T-12 |
-| INV-06 | 未安装或未授权 Executor 不能调用 `executeFromExecutor` 转移资产；已安装 Executor 也不能执行账户 self-call，且 Redeemed 后完全失效 | 所有状态 | account 的 Executor 入口检查未被升级替换 | 伪造 caller、fallback selector、self-call、Redeemed 后转账 | 角色测试、批量测试和 fuzz sender | T-12,T-16 |
+| INV-06 | 未安装或未授权 Executor 不能调用 `executeFromExecutor` 转移资产；已安装 Executor 也不能执行账户 self-call，且 Redeemed 后完全失效；账户不支持 Fallback 模块类型 | 所有状态 | account 的 Executor 入口检查未被升级替换，未知 selector 不进入 Fallback 路由 | 伪造 caller、fallback selector、self-call、Redeemed 后转账 | 角色测试、批量测试和 fuzz sender | T-12,T-16 |
 | INV-07 | 账户治理路径不能把“普通模块操作”变成绕过赎回规则的资产操作；Executor 不得进入账户 self-call | Active/Pending/Redeemable | OwnerValidator 正确识别签名，Executor 入口拒绝账户目标 | self-call 嵌套 `install/uninstall` 或配置执行 | 递归调用、batch 和 selector 测试 | T-11,T-12 |
 | INV-08 | 赎回状态只允许 `Active → Pending → Redeemable → Redeemed`，或 Pending 取消回 Active；Redeemed 不可回退 | 所有时间点 | `block.timestamp` 语义正确 | 重复 initiate、提前 complete、重复 cancel、时间边界 | 状态机模型测试 | T-13,T-14,T-15 |
 | INV-09 | `RedemptionPending` 和 `Redeemable` 期间 RiskControlHook 仍然执行；只有 `Redeemed` 可旁路 | 赎回流程中 | Hook 能可靠读取 account state | 把 Pending 误当旁路、完成函数无 Owner 校验 | 时序 + 事件测试 | T-13,T-14 |
@@ -57,7 +57,7 @@
 | INV-15 | `redemptionDelay > 0`、`block.timestamp >= redeemAfter`、Owner-only complete | redemption state machine | 等待期内无法进入 `Redeemed` | T-15,T-22 |
 | INV-16 | `EntryPointConfig.requireCanonicalV07` 同时约束 canonical 地址和链上代码 | Account/Factory constructor、DeploymentConfig、ForkFixture | `InvalidEntryPoint` 或部署配置错误 | T-27 |
 
-当前实现的边界也必须写入测试预期：`installModule` 支持 Validator(1)、Executor(2)、Fallback(3) 和受保护 Hook(4)，但 Hook 不能替换或卸载；Factory、PolicyManager 和三个策略是独立部署合约，RedemptionManager/Timelock 与 ModuleLifecycleGuard 是 Account 继承的内部组件，整个系统仍不可升级。
+当前实现的边界也必须写入测试预期：`installModule` 支持 Validator(1)、Executor(2) 和受保护 Hook(4)，明确拒绝 Fallback(3)，且 Hook 不能替换或卸载；Factory、PolicyManager 和三个策略是独立部署合约，RedemptionManager/Timelock 与 ModuleLifecycleGuard 是 Account 继承的内部组件，整个系统仍不可升级。
 
 ## 5. 验证优先级
 

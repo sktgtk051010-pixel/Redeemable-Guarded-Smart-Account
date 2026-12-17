@@ -17,7 +17,6 @@ import {
     MockBadModule,
     MockERC20,
     MockExecutor,
-    MockFallbackModule,
     MockRevertingTarget,
     MockTarget,
     MockERC1271Owner,
@@ -50,7 +49,7 @@ contract GuardedSmartAccountTest is AccountFixture {
     function test_ERC7579AccountConfigInterface() public view {
         assertTrue(account.supportsModule(1));
         assertTrue(account.supportsModule(2));
-        assertTrue(account.supportsModule(3));
+        assertFalse(account.supportsModule(3));
         assertTrue(account.supportsModule(4));
         assertFalse(account.supportsModule(5));
 
@@ -208,27 +207,20 @@ contract GuardedSmartAccountTest is AccountFixture {
         assertEq(frequency.txCount, 0);
     }
 
-    // 测试 Executor 和 Fallback 模块生命周期
-    function test_ExecutorAndFallbackLifecycle() public {
+    // 测试 Executor 模块生命周期
+    function test_ExecutorLifecycle() public {
         MockExecutor executor = new MockExecutor();
-        MockFallbackModule fallbackModule = new MockFallbackModule();
 
         vm.prank(owner);
         account.installModule(2, address(executor), "");
-        vm.prank(owner);
-        account.installModule(3, address(fallbackModule), "");
         assertTrue(account.isModuleInstalled(2, address(executor)));
-        assertTrue(account.isModuleInstalled(3, address(fallbackModule)));
 
         executor.run(account, SINGLE_MODE, _singleNative(address(target), 0.2 ether));
         assertEq(target.received(), 0.2 ether);
 
         vm.prank(owner);
         account.uninstallModule(2, address(executor), "");
-        vm.prank(owner);
-        account.uninstallModule(3, address(fallbackModule), "");
         assertFalse(account.isModuleInstalled(2, address(executor)));
-        assertFalse(account.isModuleInstalled(3, address(fallbackModule)));
     }
 
     // 测试模块生命周期拒绝无效状态转换
@@ -240,6 +232,10 @@ contract GuardedSmartAccountTest is AccountFixture {
         vm.expectRevert(abi.encodeWithSelector(CommonErrors.UnsupportedModuleType.selector, uint256(5)));
         vm.prank(owner);
         account.installModule(5, address(executor), "");
+
+        vm.expectRevert(abi.encodeWithSelector(CommonErrors.UnsupportedModuleType.selector, uint256(3)));
+        vm.prank(owner);
+        account.installModule(3, address(executor), "");
 
         vm.expectRevert(abi.encodeWithSelector(CommonErrors.UnsupportedModuleType.selector, uint256(2)));
         vm.prank(owner);

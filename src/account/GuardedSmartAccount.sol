@@ -394,7 +394,9 @@ contract GuardedSmartAccount is
      * @return 是否支持
      */
     function supportsModule(uint256 moduleTypeId) external pure override returns (bool) {
-        return moduleTypeId >= MODULE_TYPE_VALIDATOR && moduleTypeId <= MODULE_TYPE_HOOK;
+        return moduleTypeId == MODULE_TYPE_VALIDATOR
+            || moduleTypeId == MODULE_TYPE_EXECUTOR
+            || moduleTypeId == MODULE_TYPE_HOOK;
     }
 
     /**

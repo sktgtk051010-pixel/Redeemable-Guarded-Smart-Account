@@ -18,6 +18,13 @@ abstract contract AccountExecutionGuard {
     function _riskHookAddress() internal view virtual returns (address);
 
     /**
+     * @notice 校验已安装 Executor 的执行列表。
+     * @dev 具体账户必须在公共解码结果上增加 Executor 专属限制，避免再次解码原始 calldata。
+     * @param executions 已由 ExecutionDecoder 解码的执行列表
+     */
+    function _validateExecutorExecutions(Execution[] memory executions) internal view virtual;
+
+    /**
      * @notice 执行经过 Risk Hook、解码器和目标调用检查的调用集合。
      * @param caller 发起账户执行的调用者
      * @param mode ERC-7579 execution mode
@@ -28,9 +35,25 @@ abstract contract AccountExecutionGuard {
         internal
         returns (bytes[] memory returnData)
     {
+        return _executeWithRisk(caller, mode, executionCalldata, false);
+    }
+
+    /**
+     * @notice 执行经过 Risk Hook、统一解码器和目标调用检查的调用集合。
+     * @param caller 发起账户执行的调用者
+     * @param mode ERC-7579 execution mode
+     * @param executionCalldata 编码后的执行数据
+     * @param fromExecutor 是否需要应用 Executor 专属执行限制
+     * @return returnData 每个目标调用返回的数据
+     */
+    function _executeWithRisk(address caller, bytes32 mode, bytes memory executionCalldata, bool fromExecutor)
+        internal
+        returns (bytes[] memory returnData)
+    {
         bytes memory hookData =
             IERC7579Hook(_riskHookAddress()).preCheck(caller, msg.value, abi.encode(mode, executionCalldata));
         Execution[] memory executions = ExecutionDecoder.decodeMemory(mode, executionCalldata);
+        if (fromExecutor) _validateExecutorExecutions(executions);
         returnData = new bytes[](executions.length);
 
         for (uint256 i; i < executions.length; ++i) {

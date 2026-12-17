@@ -301,19 +301,23 @@ contract GuardedSmartAccount is
         if (!_installed[MODULE_TYPE_EXECUTOR][msg.sender]) {
             revert UnsupportedExecutor(msg.sender);
         }
-        _validateExecutorExecution(mode, executionCalldata);
-        returnData = _executeWithRisk(msg.sender, mode, executionCalldata);
+        _validateExecutorState();
+        returnData = _executeWithRisk(msg.sender, mode, executionCalldata, true);
+    }
+
+    /**
+     * @notice 检查 Executor 是否仍处于允许执行的账户状态。
+     */
+    function _validateExecutorState() private view {
+        if (isRiskBypassed()) revert ExecutorDisabledAfterRedemption();
     }
 
     /**
      * @notice 限制 Executor 只能执行普通资产操作，不能进入账户自身的治理路径。
-     * @param mode ERC-7579 execution mode
-     * @param executionCalldata 编码后的执行数据
+     * @dev 执行列表由 AccountExecutionGuard 在 Hook 前置检查后统一解码并传入。
+     * @param executions 已解码的执行列表
      */
-    function _validateExecutorExecution(bytes32 mode, bytes calldata executionCalldata) private view {
-        if (isRiskBypassed()) revert ExecutorDisabledAfterRedemption();
-
-        Execution[] memory executions = ExecutionDecoder.decodeCalldata(mode, executionCalldata);
+    function _validateExecutorExecutions(Execution[] memory executions) internal view override {
         for (uint256 i; i < executions.length; ++i) {
             if (executions[i].target == address(this)) revert ExecutorCannotCallAccount();
         }
@@ -394,8 +398,7 @@ contract GuardedSmartAccount is
      * @return 是否支持
      */
     function supportsModule(uint256 moduleTypeId) external pure override returns (bool) {
-        return moduleTypeId == MODULE_TYPE_VALIDATOR
-            || moduleTypeId == MODULE_TYPE_EXECUTOR
+        return moduleTypeId == MODULE_TYPE_VALIDATOR || moduleTypeId == MODULE_TYPE_EXECUTOR
             || moduleTypeId == MODULE_TYPE_HOOK;
     }
 

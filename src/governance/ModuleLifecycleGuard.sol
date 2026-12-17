@@ -66,8 +66,7 @@ abstract contract ModuleLifecycleGuard {
      */
     function _validateInstall(uint256 moduleTypeId, address module) internal view {
         if (module == address(0)) revert CommonErrors.InvalidModule(module);
-        bool supported = moduleTypeId == MODULE_TYPE_VALIDATOR
-            || moduleTypeId == MODULE_TYPE_EXECUTOR
+        bool supported = moduleTypeId == MODULE_TYPE_VALIDATOR || moduleTypeId == MODULE_TYPE_EXECUTOR
             || moduleTypeId == MODULE_TYPE_HOOK;
         if (!supported) {
             revert CommonErrors.UnsupportedModuleType(moduleTypeId);

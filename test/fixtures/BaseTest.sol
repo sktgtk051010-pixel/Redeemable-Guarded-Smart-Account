@@ -33,7 +33,7 @@ abstract contract BaseTest is CanonicalEntryPointFixture {
         MockEntryPoint implementation = new MockEntryPoint();
         address canonicalEntryPoint = _installCanonicalEntryPointCode(address(implementation));
         entryPoint = MockEntryPoint(payable(canonicalEntryPoint));
-        
+
         validator = new OwnerValidator();
         hook = new RiskControlHook();
         policyManager = new PolicyManager(address(hook));

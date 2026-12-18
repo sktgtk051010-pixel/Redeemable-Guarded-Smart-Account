@@ -3,6 +3,7 @@ pragma solidity 0.8.27;
 
 import {DenylistPolicy} from "../../src/policies/DenylistPolicy.sol";
 import {GuardedSmartAccount} from "../../src/account/GuardedSmartAccount.sol";
+import {PolicyTypes} from "../../src/libraries/PolicyTypes.sol";
 import {AccountFixture} from "../fixtures/AccountFixture.sol";
 
 contract MultiAccountIsolationTest is AccountFixture {
@@ -31,7 +32,8 @@ contract MultiAccountIsolationTest is AccountFixture {
 
         vm.prank(owner);
         account.initiateRedemption();
-        assertTrue(account.riskState() != second.riskState());
+        assertEq(uint256(account.riskState()), uint256(PolicyTypes.RedemptionState.RedemptionPending));
+        assertEq(uint256(second.riskState()), uint256(PolicyTypes.RedemptionState.Active));
     }
 
     // 测试 Owner 和 Validator 状态不会跨账户串读

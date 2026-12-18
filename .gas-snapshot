@@ -134,7 +134,7 @@ StorageIsolationTest:test_AccountOwnedStateAndSharedModuleMappingsAreAccountScop
 UnauthorizedExecutionTest:test_PolicyAdminCannotUseAccountExecutionAuthority() (gas: 16229)
 UnauthorizedExecutionTest:test_UnknownCallerCannotExecuteOrManageModules() (gas: 33930)
 UserOperationFlowTest:test_HandleOpsDistinguishesValidationFailureAndDoesNotExecute() (gas: 51394)
-UserOperationFlowTest:test_HandleOpsRejectsNonceReplay() (gas: 255999)
+UserOperationFlowTest:test_MockEntryPointRejectsNonceReplay() (gas: 250334)
 UserOperationFlowTest:test_HandleOpsValidatesSignsExecutesAndAdvancesNonce() (gas: 354915)
 UserOperationForkTest:test_ForkHandleOpsUsesRealEntryPoint() (gas: 11827284)
 UserOperationForkTest:test_ForkRealEntryPointEnforcesValidationDataTimeRange() (gas: 11555391)

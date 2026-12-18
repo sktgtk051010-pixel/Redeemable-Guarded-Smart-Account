@@ -42,8 +42,8 @@ contract UserOperationFlowTest is AccountFixture {
         assertEq(target.received(), 0);
     }
 
-    // 测试重复 nonce 的 UserOperation 被拒绝
-    function test_HandleOpsRejectsNonceReplay() public {
+    // 测试本地 MockEntryPoint 拒绝重复 nonce；真实 EntryPoint 由 Fork 测试覆盖。
+    function test_MockEntryPointRejectsNonceReplay() public {
         PackedUserOperation memory op = _userOp(0, _singleNative(address(target), 0.1 ether));
         op.signature = _sign(entryPoint.getUserOpHash(op));
         PackedUserOperation[] memory ops = new PackedUserOperation[](1);
@@ -53,6 +53,7 @@ contract UserOperationFlowTest is AccountFixture {
         vm.expectRevert(bytes("nonce"));
         entryPoint.handleOps(ops, payable(address(0)));
         assertEq(target.received(), 0.1 ether);
+        assertEq(entryPoint.nonces(address(account)), 1);
     }
 
     // 构造测试用的 ERC-4337 UserOperation

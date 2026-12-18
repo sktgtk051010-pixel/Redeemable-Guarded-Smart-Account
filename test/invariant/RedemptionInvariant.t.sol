@@ -6,7 +6,7 @@ import {PolicyManager} from "../../src/policies/PolicyManager.sol";
 import {RiskControlHook} from "../../src/hooks/RiskControlHook.sol";
 import {OwnerValidator} from "../../src/validators/OwnerValidator.sol";
 import {AccountHandler} from "../handlers/AccountHandler.sol";
-import {MockEntryPointForInvariant} from "./AccountPermissionInvariant.t.sol";
+import {MockEntryPointForInvariant} from "../mocks/InvariantMocks.sol";
 import {CanonicalEntryPointFixture} from "../fixtures/CanonicalEntryPointFixture.sol";
 
 contract RedemptionInvariantTest is CanonicalEntryPointFixture {

@@ -178,8 +178,8 @@ contract RiskControlHookTest is AccountFixture {
         hook.postCheck(hex"01");
     }
 
-    // 测试 postCheck 会重新计算上下文哈希并拒绝被篡改的 hookData
-    function test_PostCheckRejectsTamperedContextHash() public {
+    // 测试 postCheck 拒绝只篡改哈希、但没有同步修改上下文的 hookData
+    function test_PostCheckRejectsHashOnlyCorruption() public {
         bytes memory executionCalldata = _singleNative(address(target), 1 ether);
         vm.prank(address(account));
         bytes memory hookData = hook.preCheck(owner, 0, abi.encode(SINGLE_MODE, executionCalldata));
@@ -205,5 +205,48 @@ contract RiskControlHookTest is AccountFixture {
         vm.expectRevert(RiskControlHook.InvalidHookContext.selector);
         vm.prank(address(account));
         hook.postCheck(tampered);
+    }
+
+    // 测试 postCheck 拒绝只篡改字段、但继续使用原始哈希的 hookData
+    function test_PostCheckRejectsFieldOnlyCorruption() public {
+        bytes memory executionCalldata = _singleNative(address(target), 1 ether);
+        vm.prank(address(account));
+        bytes memory hookData = hook.preCheck(owner, 0, abi.encode(SINGLE_MODE, executionCalldata));
+        (
+            address contextAccount,
+            address contextSender,
+            uint256 contextValue,
+            bytes32 contextMode,
+            bytes memory contextCalldata,
+            bytes32 contextHash,
+            bool bypassed
+        ) = abi.decode(hookData, (address, address, uint256, bytes32, bytes, bytes32, bool));
+
+        contextCalldata = _singleNative(address(target), 2 ether);
+        bytes memory tampered = abi.encode(
+            contextAccount, contextSender, contextValue, contextMode, contextCalldata, contextHash, bypassed
+        );
+        vm.expectRevert(RiskControlHook.InvalidHookContext.selector);
+        vm.prank(address(account));
+        hook.postCheck(tampered);
+    }
+
+    // 测试边界：postCheck 只验证上下文自洽，不验证字段仍来自本次 preCheck 的原始数据
+    function test_PostCheckAcceptsConsistentReencodingBoundary() public {
+        bytes memory executionCalldata = _singleNative(address(target), 1 ether);
+        vm.prank(address(account));
+        bytes memory hookData = hook.preCheck(owner, 0, abi.encode(SINGLE_MODE, executionCalldata));
+        (address contextAccount, address contextSender, uint256 contextValue, bytes32 contextMode,,, bool bypassed) =
+            abi.decode(hookData, (address, address, uint256, bytes32, bytes, bytes32, bool));
+
+        bytes memory reencodedCalldata = _singleNative(address(target), 2 ether);
+        bytes32 reencodedHash =
+            keccak256(abi.encode(contextAccount, contextSender, contextValue, contextMode, reencodedCalldata));
+        bytes memory consistentlyReencoded = abi.encode(
+            contextAccount, contextSender, contextValue, contextMode, reencodedCalldata, reencodedHash, bypassed
+        );
+
+        vm.prank(address(account));
+        hook.postCheck(consistentlyReencoded);
     }
 }

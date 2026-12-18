@@ -16,7 +16,7 @@
 
 **当前架构约束**：不可升级账户内核；单一强制 RiskControlHook 编排三个独立策略；只支持可解析的 ETH/有限 ERC-20 转账；拒绝 delegatecall、未知 selector 和复杂 token 语义；Executor 只有经账户治理安装后可用；只有 `Redeemed` 可逻辑旁路。
 
-**验证状态**：当前 `src/` 已有核心合约并通过 `forge build`；非 Fork 回归为 135 passed、0 failed、0 skipped，Mainnet Fork 回归为 13 passed、0 failed、0 skipped，`forge fmt --check` 通过。源码过滤后的覆盖率为 97.88% lines、95.14% statements、76.24% branches、100% functions。真实广播和外部审计属于项目代码交付范围之外，命令与结果记录见 [`./08-test-plan.md`](./08-test-plan.md)。
+**验证状态**：当前 `src/` 已有核心合约并通过 `forge build`；非 Fork 回归为 131 passed、0 failed、0 skipped，Mainnet Fork 回归为 13 passed、0 failed、0 skipped，`forge fmt --check` 和 `forge snapshot --check` 通过。源码过滤后的覆盖率为 97.88% lines、95.14% statements、76.24% branches、100% functions。真实广播和外部审计属于项目代码交付范围之外，命令与结果记录见 [`./08-test-plan.md`](./08-test-plan.md)。
 
 **阅读顺序**：先读本文，再读 [`./02-system-architecture.md`](./02-system-architecture.md)、[`./03-module-spec.md`](./03-module-spec.md)、[`./04-permission-invariants.md`](./04-permission-invariants.md)、[`./05-risk-security-spec.md`](./05-risk-security-spec.md)、[`./06-tradeoff-decision.md`](./06-tradeoff-decision.md)、[`./07-storage-version-spec.md`](./07-storage-version-spec.md)、[`./08-test-plan.md`](./08-test-plan.md) 和 [`./09-roadmap.md`](./09-roadmap.md)。
 

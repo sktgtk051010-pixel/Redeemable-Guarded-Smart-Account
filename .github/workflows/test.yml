@@ -33,3 +33,6 @@ jobs:
 
       - name: Run Forge tests
         run: forge test --no-match-path 'test/fork/**' -vvv
+
+      - name: Check gas snapshots
+        run: forge snapshot --check --no-match-path 'test/fork/**'

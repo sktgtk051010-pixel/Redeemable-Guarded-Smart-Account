@@ -182,13 +182,13 @@ forge test --no-match-path 'test/fork/**'
 forge test --match-path 'test/fork/*.t.sol'
 ```
 
-最近一次本地回归记录为 2026-12-17：`forge fmt --check`、`forge build`、非 Fork 回归和 Fork 回归均通过；非 Fork 为 135 passed、0 failed、0 skipped，Fork 为 13 passed、0 failed、0 skipped。覆盖率必须按下方“主源码口径”读取，不能把脚本、测试夹具和 Mock 纳入主源码指标。
+最近一次本地回归记录为 2026-12-18：`forge fmt --check`、`forge build`、非 Fork 回归和 Fork 回归均通过；非 Fork 为 131 passed、0 failed、0 skipped，Fork 为 13 passed、0 failed、0 skipped。覆盖率必须按下方“主源码口径”读取，不能把脚本、测试夹具和 Mock 纳入主源码指标。
 
 ## 当前边界
 
 - 源码使用本地接口对齐 ERC-4337 v0.7 形状；账户和 Factory 构造器强制绑定 canonical EntryPoint，部署/Fork 配置再次检查地址和链上代码。
 - 状态使用普通 Solidity storage；项目不使用 ERC-7201、ERC-1967、代理、clone 或 delegatecall。
-- Fuzz/Invariant、恶意 Token/模块、Gas 基线、测试网部署和外部审计仍属于发布门槛，实际状态以测试记录为准。
+- Fuzz/Invariant、恶意 Token/模块、Gas snapshot 一致性、测试网部署和外部审计仍属于发布门槛，实际状态以测试记录为准。
 - 当前实现不是可升级代理系统；漏洞处置依赖暂停/赎回旁路或部署新账户。
 
 ## Foundry
@@ -235,9 +235,8 @@ $ forge test --no-match-path 'test/fork/**'
 ```
 
 ```shell
-$ forge test --gas-report
 $ forge coverage --report summary --no-match-path 'test/fork/**' --no-match-coverage '^(script/|test/)'
-$ forge snapshot
+$ forge snapshot --check --no-match-path 'test/fork/**'
 ```
 
 `forge coverage` 默认会把可分析的 `script/`、`test/fixtures/`、`test/handlers/` 和 `test/mocks/` 一并列入汇总。它们是部署工具、测试基础设施和测试替身，不是交付主合约，因此会把总表数值拉低。覆盖率命令中的两个过滤器职责不同：
@@ -266,8 +265,14 @@ $ forge fmt
 ### Gas Snapshots
 
 ```shell
-$ forge snapshot
+# 仅在审查并接受性能变化后更新基线
+$ forge snapshot --no-match-path 'test/fork/**'
+
+# CI 使用，不修改基线
+$ forge snapshot --check --no-match-path 'test/fork/**'
 ```
+
+Gas snapshot 是性能回归基线，不是功能测试或安全证明。`forge snapshot` 会更新提交到仓库的 `.gas-snapshot`；`forge snapshot --check` 会重新执行非 Fork 测试并在 Gas 基线发生变化时失败。任何有意的 Gas 变化都必须先审查快照差异，再更新基线。
 
 ### Anvil
 

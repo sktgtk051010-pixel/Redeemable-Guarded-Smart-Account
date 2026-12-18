@@ -15,7 +15,7 @@
 - **状态机测试**：所有合法/非法边和时间边界。
 - **Fuzz/Invariant**：随机 calldata、资产金额、batch 长度、时间和 sender。
 - **恶意合约测试**：重入 Hook、恶意 Token、revert 目标、恶意模块回调。
-- **Gas/测试网**：只记录实际测量，不能预填性能结论。
+- **Gas 基线/测试网**：使用 `.gas-snapshot` 记录实际测量，并由 `forge snapshot --check` 检查非预期变化；Gas 结果不能替代功能或安全测试。
 
 ## 3. 当前源码组件映射
 
@@ -74,7 +74,7 @@ Date:
 | T-22 | 依赖故障 | EntryPoint/Bundler/PolicyAdmin 不可用的模拟 | 观察失败和恢复路径 | 只影响可用性，不改变安全状态；Owner 赎回语义可解释 | INV-15 | P1 | 依赖故障边界已记录 |
 | T-23 | Invariant/Fuzz | 随机金额、时间、状态、操作序列 | 执行任意合法/非法序列 | INV-01–15 始终成立或操作明确失败 | 全部 | P0 | 已验证 |
 | T-24 | 构建/存储 | 固定 toolchain 和依赖 | 生成 bytecode/Manifest，重复构建并运行跨账户 storage isolation | 状态归属、account mapping 隔离、hash、编译参数和版本可复现 | INV-14 | P0 | 已验证 |
-| T-25 | Gas | 合法 single/batch 与 Hook 开关基线 | 使用 `forge test --gas-report` 或等价命令 | Gas 数值属于性能资料，不改变安全和权限结论 | N/A | P2 | 交付边界已记录 |
+| T-25 | Gas 基线 | 非 Fork 测试的执行 Gas | 使用 `forge snapshot` 生成基线，使用 `forge snapshot --check` 校验 | 已提交快照与当前结果一致；Gas 数值不改变安全和权限结论 | N/A | P2 | CI 门禁 |
 | T-26 | 测试网 | Manifest、部署脚本和网络配置 | DeployAll dry-run、配置校验和验收记录 | chain id、EntryPoint、模块绑定和策略绑定符合交付配置 | A-05 | P1 | Sepolia dry-run 已验证；真实广播属于网络运维步骤 |
 | T-27 | 构造器/部署配置 | 零地址、EOA、普通合约、canonical EntryPoint | 部署 Account、Factory，并运行部署/Fork 配置校验 | 只有 canonical v0.7 地址且存在链上代码时成功 | INV-16 | P0 | 本地和 Mainnet Fork 均已验证 |
 
@@ -114,20 +114,20 @@ Date:
 1. 先跑 T-24，确认编译/依赖/Manifest，再跑单元。
 2. 再跑 T-01–T-12 的正常/负向路径。
 3. 再跑 T-13–T-23 状态机、恶意合约和 invariant。
-4. 最后跑 T-25/T-26；实际 gas、测试网 tx hash 和失败记录写回项目资料。
+4. 最后执行 T-25/T-26；只有审查并接受性能变化后才更新 `.gas-snapshot`，并将实际 Gas、测试网 tx hash 和失败记录写回项目资料。
 
 ## 9. 最近一次实际验证记录
 
-验证日期：2026-12-17（Asia/Shanghai）；本次文档一致性审查使用同一源码基线。
+验证日期：2026-12-18（Asia/Shanghai）；本次文档一致性审查使用同一源码基线。
 
 | 命令/范围 | 实际结果 |
 | --- | --- |
 | `forge fmt --check` | 通过 |
 | `forge build` | 通过，Solidity `0.8.27`；无 Solidity 编译错误，仅有本机 Foundry signature cache 写入权限警告 |
-| `forge test --no-match-path 'test/fork/**'` | 135 passed、0 failed、0 skipped；包含 Handler 无静默 catch、赎回状态模型、三类 Batch 子调用回滚、Hook contextHash 篡改和恶意 Token 回调测试；Invariant 输出的预期无效操作 revert 保留在 Foundry 统计中 |
+| `forge test --no-match-path 'test/fork/**'` | 131 passed、0 failed、0 skipped；包含 Handler 无静默 catch、赎回状态模型、三类 Batch 子调用回滚、Hook contextHash 篡改和恶意 Token 回调测试；Invariant 输出的预期无效操作 revert 保留在 Foundry 统计中 |
 | `forge test --match-path 'test/fork/*.t.sol'` | 13 passed、0 failed、0 skipped；13 个用例真实连接 Mainnet Fork 并完成断言 |
-| `forge coverage --report summary --no-match-path 'test/fork/**'` | 135 passed、0 failed、0 skipped；全仓库汇总为 69.94% lines、67.50% statements、51.21% branches、82.07% functions；源码过滤后的 `src/` 加权总计为 97.88% lines、95.14% statements、76.24% branches、100% functions |
-| `forge snapshot` | 本版本交付不以 gas snapshot 作为安全门槛；gas 结果不改变功能和权限结论 |
+| `forge coverage --report summary --no-match-path 'test/fork/**'` | 131 passed、0 failed、0 skipped；全仓库汇总为 69.94% lines、67.50% statements、51.21% branches、82.07% functions；源码过滤后的 `src/` 加权总计为 97.88% lines、95.14% statements、76.24% branches、100% functions |
+| `forge snapshot --check --no-match-path 'test/fork/**'` | 通过；非 Fork `.gas-snapshot` 与当前执行结果一致；Gas snapshot 只作为性能回归门禁，不改变功能和权限结论 |
 | Mainnet Fork，区块 `26630584` | 13 passed、0 failed、0 skipped；覆盖真实 EntryPoint、ERC-20、UserOperation、账户部署、模块、赎回、风控和多账户路径 |
 | Sepolia `DeployAll` dry-run | 通过，chain id `11155111`，未使用 `--broadcast`，未产生真实链上部署 |
 

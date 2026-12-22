@@ -49,8 +49,8 @@ library PolicyTypes {
      * @param enabled 是否启用金额策略
      * @param maxSingleAmount 单笔交易允许的最大金额，单位为对应资产的最小单位
      * @param maxWindowAmount 一个时间窗口内允许的最大累计金额，单位为对应资产的最小单位
-     * @param windowSeconds 金额累计窗口的长度，单位为秒
-     * @param windowStart 当前金额累计窗口的开始时间戳
+     * @param windowSeconds 下一个金额窗口使用的长度，单位为秒；当前窗口长度在开窗时已固定
+     * @param windowEnd 当前金额窗口的到期时间戳；0 表示尚未开窗，下一次检查时开窗
      * @param spentInWindow 当前窗口已经累计的金额，单位为对应资产的最小单位
      */
     struct AmountPolicy {
@@ -58,7 +58,7 @@ library PolicyTypes {
         uint128 maxSingleAmount;
         uint128 maxWindowAmount;
         uint32 windowSeconds;
-        uint64 windowStart;
+        uint64 windowEnd;
         uint128 spentInWindow;
     }
 
@@ -67,15 +67,15 @@ library PolicyTypes {
      * @dev 配置与计数值按账户、资产隔离；asset 为 address(0) 时表示原生 ETH
      * @param enabled 是否启用频率策略
      * @param maxTxCount 一个时间窗口内允许的最大交易次数
-     * @param windowSeconds 频率统计窗口的长度，单位为秒
-     * @param windowStart 当前频率统计窗口的开始时间戳
+     * @param windowSeconds 下一个频率窗口使用的长度，单位为秒；当前窗口长度在开窗时已固定
+     * @param windowEnd 当前频率窗口的到期时间戳；0 表示尚未开窗，下一次检查时开窗
      * @param txCount 当前窗口已经执行的交易次数
      */
     struct FrequencyPolicy {
         bool enabled;
         uint32 maxTxCount;
         uint32 windowSeconds;
-        uint64 windowStart;
+        uint64 windowEnd;
         uint32 txCount;
     }
 

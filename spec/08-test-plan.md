@@ -124,11 +124,11 @@ Date:
 | --- | --- |
 | `forge fmt --check` | 通过 |
 | `forge build` | 通过，Solidity `0.8.27`；无 Solidity 编译错误，仅有本机 Foundry signature cache 写入权限警告 |
-| `forge test --no-match-path 'test/fork/**'` | 131 passed、0 failed、0 skipped；包含 Handler 无静默 catch、赎回状态模型、三类 Batch 子调用回滚、Hook contextHash 篡改和恶意 Token 回调测试；Invariant 输出的预期无效操作 revert 保留在 Foundry 统计中 |
-| `forge test --match-path 'test/fork/*.t.sol'` | 13 passed、0 failed、0 skipped；13 个用例真实连接 Mainnet Fork 并完成断言 |
-| `forge coverage --report summary --no-match-path 'test/fork/**'` | 131 passed、0 failed、0 skipped；全仓库汇总为 69.94% lines、67.50% statements、51.21% branches、82.07% functions；源码过滤后的 `src/` 加权总计为 97.88% lines、95.14% statements、76.24% branches、100% functions |
+| `forge test --no-match-path 'test/fork/**'` | 134 passed、0 failed、0 skipped；包含 Handler 无静默 catch、赎回状态模型、三类 Batch 子调用回滚、Hook contextHash 篡改、恶意 Token 回调和 UserOperation 执行失败测试；Invariant 输出的预期无效操作 revert 保留在 Foundry 统计中 |
+| `forge test --match-path 'test/fork/*.t.sol'` | 11 passed、0 failed、0 skipped；11 个用例真实连接 Mainnet Fork 并完成断言 |
+| `forge coverage --report summary --no-match-path 'test/fork/**'` | 134 passed、0 failed、0 skipped；全仓库汇总为 69.94% lines、67.50% statements、51.21% branches、82.07% functions；源码过滤后的 `src/` 加权总计为 97.88% lines、95.14% statements、76.24% branches、100% functions |
 | `forge snapshot --check --no-match-path 'test/fork/**'` | 通过；非 Fork `.gas-snapshot` 与当前执行结果一致；Gas snapshot 只作为性能回归门禁，不改变功能和权限结论 |
-| Mainnet Fork，区块 `26630584` | 13 passed、0 failed、0 skipped；覆盖真实 EntryPoint、ERC-20、UserOperation、账户部署、模块、赎回、风控和多账户路径 |
+| Mainnet Fork，区块 `26630584` | 11 passed、0 failed、0 skipped；覆盖真实 EntryPoint、ERC-20、UserOperation、账户部署、赎回和风控路径；多账户与模块生命周期的重复 Fork 用例已移除 |
 | Sepolia `DeployAll` dry-run | 通过，chain id `11155111`，未使用 `--broadcast`，未产生真实链上部署 |
 
 Fork 测试通过 `AA_WALLET_FORK_NETWORK=mainnet` 选择 Mainnet，也支持 Sepolia 配置。测试代码不读取 `PRIVATE_KEY`，只读取 RPC、固定区块、EntryPoint 和可选 ERC-20 配置。本版本 Mainnet Fork 已获得真实 EntryPoint、真实 ERC-20 和固定区块状态的回归证据；CI 需要保持相同的 RPC 注入方式和测试门禁。

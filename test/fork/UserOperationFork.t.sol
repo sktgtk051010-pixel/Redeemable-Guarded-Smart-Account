@@ -3,13 +3,14 @@ pragma solidity 0.8.27;
 
 import {GuardedAccountFactory} from "../../src/account/GuardedAccountFactory.sol";
 import {GuardedSmartAccount} from "../../src/account/GuardedSmartAccount.sol";
+import {AccountExecutionGuard} from "../../src/account/AccountExecutionGuard.sol";
 import {OwnerValidator} from "../../src/validators/OwnerValidator.sol";
 import {PolicyManager} from "../../src/policies/PolicyManager.sol";
 import {RiskControlHook} from "../../src/hooks/RiskControlHook.sol";
 import {IAccountExecute, PackedUserOperation} from "../../src/interfaces/AccountInterfaces.sol";
 import {PolicyTypes} from "../../src/libraries/PolicyTypes.sol";
 import {ForkFixture, IRealEntryPointV07} from "../fixtures/ForkFixture.sol";
-import {MockTarget, MockValidationDataValidator} from "../mocks/MockContracts.sol";
+import {MockRevertingTarget, MockTarget, MockValidationDataValidator} from "../mocks/MockContracts.sol";
 
 contract UserOperationForkTest is ForkFixture {
     struct OwnerScenario {
@@ -19,6 +20,10 @@ contract UserOperationForkTest is ForkFixture {
         uint256 ownerKey;
         address beneficiary;
     }
+
+    event UserOperationRevertReason(
+        bytes32 indexed userOpHash, address indexed sender, uint256 nonce, bytes revertReason
+    );
 
     // 测试真实 EntryPoint 可以完整执行一笔带 Owner 签名的 UserOperation
     function test_ForkHandleOpsUsesRealEntryPoint() public {
@@ -86,6 +91,31 @@ contract UserOperationForkTest is ForkFixture {
         assertFalse(success);
         assertGt(revertData.length, 0);
         assertEq(scenario.target.received(), 0.1 ether);
+        assertEq(scenario.entryPoint.getNonce(address(scenario.account), 0), userOp.nonce + 1);
+    }
+
+    // 测试真实 EntryPoint 捕获执行阶段失败，并保留 UserOperation 的 nonce 消耗
+    function test_ForkRealEntryPointReportsExecutionFailureAfterValidation() public {
+        OwnerScenario memory scenario = _deployOwnerScenario(708);
+        MockRevertingTarget revertingTarget = new MockRevertingTarget();
+        PackedUserOperation memory userOp =
+            _nativeUserOpForTarget(scenario.entryPoint, scenario.account, address(revertingTarget), 0.1 ether);
+        bytes32 userOpHash = scenario.entryPoint.getUserOpHash(userOp);
+        userOp.signature = _sign(scenario.ownerKey, userOpHash);
+
+        PackedUserOperation[] memory ops = new PackedUserOperation[](1);
+        ops[0] = userOp;
+        vm.expectEmit(true, true, false, true, address(scenario.entryPoint));
+        emit UserOperationRevertReason(
+            userOpHash,
+            address(scenario.account),
+            userOp.nonce,
+            abi.encodeWithSelector(
+                AccountExecutionGuard.CallFailed.selector, abi.encodeWithSignature("Error(string)", "target failure")
+            )
+        );
+        scenario.entryPoint.handleOps(ops, payable(scenario.beneficiary));
+
         assertEq(scenario.entryPoint.getNonce(address(scenario.account), 0), userOp.nonce + 1);
     }
 
@@ -176,7 +206,17 @@ contract UserOperationForkTest is ForkFixture {
         view
         returns (PackedUserOperation memory userOp)
     {
-        bytes memory execution = abi.encodePacked(address(target), uint256(0.1 ether), bytes(""));
+        return _nativeUserOpForTarget(entryPoint, account, address(target), 0.1 ether);
+    }
+
+    // 构造一笔发送原生资产到指定目标的 UserOperation。
+    function _nativeUserOpForTarget(
+        IRealEntryPointV07 entryPoint,
+        GuardedSmartAccount account,
+        address target,
+        uint256 amount
+    ) private view returns (PackedUserOperation memory userOp) {
+        bytes memory execution = abi.encodePacked(target, amount, bytes(""));
         userOp = _forkUserOp(
             address(account),
             abi.encodePacked(IAccountExecute.executeUserOp.selector, abi.encode(bytes32(0), execution)),

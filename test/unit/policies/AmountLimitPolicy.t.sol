@@ -35,7 +35,8 @@ contract AmountLimitPolicyTest is Test {
         policy.check(_context(10));
         current = policy.amountPolicy(account, asset);
         assertEq(current.spentInWindow, 10);
-        assertEq(current.windowStart, block.timestamp);
+        // 滚动时按当前 windowSeconds 重新固定到期时刻，而不是记录起点
+        assertEq(current.windowEnd, block.timestamp + 100);
     }
 
     // 测试缺失策略、单笔超限和无效配置均被拒绝
@@ -55,6 +56,37 @@ contract AmountLimitPolicyTest is Test {
 
         policy.setAmountPolicy(account, asset, _input(false, 10, 20, 1, 1));
         vm.expectRevert(abi.encodeWithSelector(AmountLimitPolicy.PolicyMissing.selector, asset));
+        policy.check(_context(1));
+    }
+
+    // 测试修改配置只覆盖参数，不清空窗口状态、不移动到期时刻
+    function test_ConfigUpdateKeepsWindowState() public {
+        policy.setAmountPolicy(account, asset, _input(true, 100, 100, 5, 1000));
+        policy.check(_context(80));
+
+        PolicyTypes.AmountPolicy memory opened = policy.amountPolicy(account, asset);
+        assertEq(opened.spentInWindow, 80);
+        assertEq(opened.windowEnd, block.timestamp + 1000);
+
+        // 窗口内调高上限、同时把窗长缩短到 10 秒
+        policy.setAmountPolicy(account, asset, _input(true, 90, 90, 5, 10));
+        PolicyTypes.AmountPolicy memory updated = policy.amountPolicy(account, asset);
+        assertEq(updated.spentInWindow, 80, "spent must be preserved");
+        assertEq(updated.windowEnd, block.timestamp + 1000, "window end must not be recomputed");
+
+        // 剩余额度 = 90 - 80 = 10
+        policy.check(_context(10));
+        vm.expectRevert(abi.encodeWithSelector(AmountLimitPolicy.WindowAmountExceeded.selector, asset, 91, 90));
+        policy.check(_context(1));
+    }
+
+    // 测试上限被调小到低于已用金额时，当前窗口内拒绝新增
+    function test_RevertWhen_LimitLoweredBelowSpent() public {
+        policy.setAmountPolicy(account, asset, _input(true, 100, 100, 5, 1000));
+        policy.check(_context(80));
+
+        policy.setAmountPolicy(account, asset, _input(true, 60, 60, 5, 1000));
+        vm.expectRevert(abi.encodeWithSelector(AmountLimitPolicy.WindowAlreadyExceeded.selector, asset, 80, 60));
         policy.check(_context(1));
     }
 

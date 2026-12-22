@@ -2,7 +2,8 @@
 pragma solidity 0.8.27;
 
 import {PackedUserOperation} from "../../src/interfaces/AccountInterfaces.sol";
-import {MockEntryPoint} from "../mocks/MockContracts.sol";
+import {AccountExecutionGuard} from "../../src/account/AccountExecutionGuard.sol";
+import {MockEntryPoint, MockRevertingTarget} from "../mocks/MockContracts.sol";
 import {AccountFixture} from "../fixtures/AccountFixture.sol";
 
 contract UserOperationFlowTest is AccountFixture {
@@ -29,8 +30,8 @@ contract UserOperationFlowTest is AccountFixture {
         assertEq(target.received(), 0.5 ether);
     }
 
-    // 测试 UserOperation 验证失败时不会执行目标调用
-    function test_HandleOpsDistinguishesValidationFailureAndDoesNotExecute() public {
+    // 测试 MockEntryPoint 在签名验证失败阶段拒绝 UserOperation，且不会执行目标调用
+    function test_HandleOpsRejectsInvalidSignatureBeforeExecution() public {
         PackedUserOperation memory op = _userOp(0, _singleNative(address(target), 0.2 ether));
         op.signature = hex"01";
         PackedUserOperation[] memory ops = new PackedUserOperation[](1);
@@ -38,6 +39,25 @@ contract UserOperationFlowTest is AccountFixture {
 
         vm.expectRevert(MockEntryPoint.InvalidSignature.selector);
         entryPoint.handleOps(ops, payable(address(0)));
+        assertEq(entryPoint.nonces(address(account)), 0);
+        assertEq(target.received(), 0);
+    }
+
+    // 测试签名验证通过后，目标执行失败会回滚本地 MockEntryPoint 的整笔调用
+    function test_MockEntryPointPropagatesExecutionFailureAfterValidation() public {
+        MockRevertingTarget revertingTarget = new MockRevertingTarget();
+        PackedUserOperation memory op = _userOp(0, _singleNative(address(revertingTarget), 0.2 ether));
+        op.signature = _sign(entryPoint.getUserOpHash(op));
+        PackedUserOperation[] memory ops = new PackedUserOperation[](1);
+        ops[0] = op;
+
+        vm.expectRevert(
+            abi.encodeWithSelector(
+                AccountExecutionGuard.CallFailed.selector, abi.encodeWithSignature("Error(string)", "target failure")
+            )
+        );
+        entryPoint.handleOps(ops, payable(address(0)));
+
         assertEq(entryPoint.nonces(address(account)), 0);
         assertEq(target.received(), 0);
     }

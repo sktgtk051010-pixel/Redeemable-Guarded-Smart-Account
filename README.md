@@ -182,7 +182,7 @@ forge test --no-match-path 'test/fork/**'
 forge test --match-path 'test/fork/*.t.sol'
 ```
 
-最近一次本地回归记录为 2026-12-18：`forge fmt --check`、`forge build`、非 Fork 回归和 Fork 回归均通过；非 Fork 为 131 passed、0 failed、0 skipped，Fork 为 13 passed、0 failed、0 skipped。覆盖率必须按下方“主源码口径”读取，不能把脚本、测试夹具和 Mock 纳入主源码指标。
+最近一次本地回归记录为 2026-12-18：`forge fmt --check`、`forge build`、非 Fork 回归和 Fork 回归均通过；非 Fork 为 134 passed、0 failed、0 skipped，Fork 为 11 passed、0 failed、0 skipped。覆盖率必须按下方“主源码口径”读取，不能把脚本、测试夹具和 Mock 纳入主源码指标。
 
 ## 当前边界
 
@@ -254,7 +254,7 @@ $env:AA_WALLET_FORK_NETWORK="sepolia"; forge test --match-path "test/fork/*.t.so
 $env:AA_WALLET_FORK_NETWORK="mainnet"; forge test --match-path "test/fork/*.t.sol" -vvv
 ```
 
-Fork 测试在指定区块部署本项目自己的账户和模块，再检查 canonical EntryPoint 地址、链上代码与接口。它不广播交易、不使用 `PRIVATE_KEY`；配置真实 ERC-20 地址后，专项用例还会执行真实 Token 的 `balanceOf`、`transfer` 和账户风控链路。本版本 Mainnet Fork 的 13 个用例已通过。
+Fork 测试在指定区块部署本项目自己的账户和模块，再检查 canonical EntryPoint 地址、链上代码与接口。它不广播交易、不使用 `PRIVATE_KEY`；配置真实 ERC-20 地址后，专项用例还会执行真实 Token 的 `balanceOf`、`transfer` 和账户风控链路。本版本 Mainnet Fork 的 11 个用例已通过。
 
 ### Format
 

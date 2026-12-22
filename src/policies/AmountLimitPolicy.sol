@@ -12,6 +12,7 @@ contract AmountLimitPolicy is IRiskPolicy {
     error PolicyMissing(address asset);
     error SingleLimitExceeded(address asset, uint256 amount, uint256 limit);
     error WindowAmountExceeded(address asset, uint256 nextAmount, uint256 limit);
+    error WindowAlreadyExceeded(address asset, uint256 spent, uint256 limit);
 
     /// @notice 负责调用本策略的 PolicyManager 地址。
     address public immutable policyManager;
@@ -54,7 +55,9 @@ contract AmountLimitPolicy is IRiskPolicy {
      * @param account 智能账户地址
      * @param asset 风控资产地址
      * @param input 新的限额策略配置输入
-     * @dev 设置策略时会将窗口起点重置为当前时间，并清零当前窗口累计金额。
+     * @dev 只覆盖配置字段，不修改 windowEnd 和 spentInWindow。
+     *      窗口的到期时刻在开窗时已经固定，限额变更立即作用于仍在进行的窗口；
+     *      新的 windowSeconds 只影响下一个窗口。需要清空当前窗口时必须显式调用 resetWindow。
      */
     function setAmountPolicy(address account, address asset, PolicyTypes.PolicyInput calldata input)
         external
@@ -71,7 +74,17 @@ contract AmountLimitPolicy is IRiskPolicy {
         current.maxSingleAmount = input.maxSingleAmount;
         current.maxWindowAmount = input.maxWindowAmount;
         current.windowSeconds = input.windowSeconds;
-        current.windowStart = uint64(block.timestamp);
+    }
+
+    /**
+     * @notice 清空账户对应资产当前窗口的累计金额并重新开始计窗。
+     * @param account 智能账户地址
+     * @param asset 风控资产地址
+     * @dev 这是唯一的“重开账本”入口；windowEnd 置零后，下一次检查会按当前 windowSeconds 重新开窗。
+     */
+    function resetWindow(address account, address asset) external onlyPolicyManager {
+        PolicyTypes.AmountPolicy storage current = _policies[account][asset];
+        current.windowEnd = 0;
         current.spentInWindow = 0;
     }
 
@@ -97,11 +110,17 @@ contract AmountLimitPolicy is IRiskPolicy {
         }
         require(current.windowSeconds != 0, "Amount policy window is not configured");
 
-        // Fixed windows intentionally use the chain timestamp as their boundary.
+        // 固定窗口在开窗时就用当时的 windowSeconds 把到期时刻固定下来；
+        // 之后修改 windowSeconds 或限额都不会移动当前窗口的终点。
         // forge-lint: disable-next-line(block-timestamp)
-        if (block.timestamp >= uint256(current.windowStart) + current.windowSeconds) {
-            current.windowStart = uint64(block.timestamp);
+        if (block.timestamp >= current.windowEnd) {
+            current.windowEnd = uint64(block.timestamp) + current.windowSeconds;
             current.spentInWindow = 0;
+        }
+
+        // 限额被调小到低于已用值时，当前窗口内不再允许新增支出，直到窗口滚动。
+        if (current.spentInWindow > current.maxWindowAmount) {
+            revert WindowAlreadyExceeded(context.asset, current.spentInWindow, current.maxWindowAmount);
         }
 
         uint256 nextAmount = uint256(current.spentInWindow) + context.amount;

@@ -83,6 +83,14 @@ interface IPolicyManager {
     function cancelLimitPolicyUpdate(address account, address asset) external;
 
     /**
+     * @notice 立即清空账户对应资产当前窗口的累计金额和交易次数，并按当前 windowSeconds 重新开窗。
+     * @dev 该函数不受 policyDelay 约束，是唯一显式的“重开账本”入口；普通限额调整不清空窗口。
+     * @param account 智能账户地址
+     * @param asset 风控资产地址
+     */
+    function resetWindow(address account, address asset) external;
+
+    /**
      * @notice 为账户排队一项延迟生效的 denylist 更新。
      * @param account 智能账户地址
      * @param target 目标地址

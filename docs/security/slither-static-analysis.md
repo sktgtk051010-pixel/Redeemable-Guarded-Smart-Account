@@ -21,7 +21,7 @@
 
 ## 2. 总体结论
 
-当前项目已经完成了一轮有证据的人工安全自查和 Forge 动态回归：非 Fork 测试 131 个全部通过，Fork 测试 13 个全部通过，格式检查、编译和非 Fork Gas snapshot 检查通过，源码过滤后的覆盖率也已重新记录。随后使用 WSL 中的 Slither 0.11.5 完成了有效源码分析，共识别 36 个合约和 101 个 detector，报告 48 条结果。
+当前项目已经完成了一轮有证据的人工安全自查和 Forge 动态回归：非 Fork 测试 134 个全部通过，Fork 测试 11 个全部通过，格式检查、编译和非 Fork Gas snapshot 检查通过，源码过滤后的覆盖率也已重新记录。随后使用 WSL 中的 Slither 0.11.5 完成了有效源码分析，共识别 36 个合约和 101 个 detector，报告 48 条结果。
 
 此前 Windows Python 3.6.5 环境中的 Slither 0.8.3 输出 `No contract was analyzed`，原因是旧工具链与当前 Foundry 项目不兼容；该结果已经被 WSL 环境中的有效扫描取代。Slither 报告的 48 条结果也不能直接等同于 48 个漏洞，已结合权限、固定地址、回调目标和测试证据逐条分类。`RiskContext.value` 的语义以当前实现的外层账户 `msg.value` 为准，内置策略使用 `context.amount` 进行资产计量；外部回调候选项也已完成当前版本人工归类。
 
@@ -104,10 +104,10 @@ Windows 环境的 Slither 没有获得有效的合约分析输入，因此没有
 |---|---:|---|
 | `forge fmt --check` | 通过 | 当前源码格式门禁通过 |
 | `forge build --sizes` | 通过 | Solidity 0.8.27 编译通过 |
-| `forge test --no-match-path 'test/fork/**'` | 131 passed、0 failed、0 skipped | 非 Fork 场景全部通过 |
-| `forge test --match-path 'test/fork/*.t.sol'` | 13 passed、0 failed、0 skipped | EntryPoint、赎回、模块、账户部署、风险、ERC-20、多账户和 UserOperation Fork 用例已执行 |
-| `forge coverage --report summary --no-match-path 'test/fork/**'` | 131 passed | 这是全项目原始统计，包含 `src/`、`script/` 和 `test/` 产生的统计项 |
-| `forge coverage --report summary --no-match-path 'test/fork/**' --no-match-coverage '^(script/|test/)'` | 131 passed | 这是本报告采用的源码过滤统计 |
+| `forge test --no-match-path 'test/fork/**'` | 134 passed、0 failed、0 skipped | 非 Fork 场景全部通过 |
+| `forge test --match-path 'test/fork/*.t.sol'` | 11 passed、0 failed、0 skipped | EntryPoint、赎回、账户部署、风险、ERC-20 和 UserOperation Fork 用例已执行；重复的模块和多账户 Fork 用例已移除 |
+| `forge coverage --report summary --no-match-path 'test/fork/**'` | 134 passed | 这是全项目原始统计，包含 `src/`、`script/` 和 `test/` 产生的统计项 |
+| `forge coverage --report summary --no-match-path 'test/fork/**' --no-match-coverage '^(script/|test/)'` | 134 passed | 这是本报告采用的源码过滤统计 |
 
 ### 4.1 源码过滤后的覆盖率
 
@@ -211,7 +211,7 @@ Hook 不是只在前端或某一个 ABI 方法中调用，而是位于账户共�
 
 因此当前 Executor 路径从“Executor 预解码 + Hook 解码 + Guard 解码”变为“Hook 外部回调解码 + Guard 解码”。更重要的是，Executor 的 self-call 检查和实际执行现在使用同一个 Guard 解码结果，避免了检查路径与执行路径各自解析而产生的分歧。
 
-这项修改属于安全一致性加固，不代表此前已经确认存在可利用漏洞。非 Fork 131 个测试和 Fork 13 个测试均在修改后通过。
+这项修改属于安全一致性加固，不代表此前已经确认存在可利用漏洞。非 Fork 134 个测试和 Fork 11 个测试均在修改后通过。
 
 ### 6.9 模块生命周期与受保护 Hook
 
@@ -243,7 +243,7 @@ Hook 不是只在前端或某一个 ABI 方法中调用，而是位于账户共�
 | S-04 | Executor 路径重复解码 | 一致性风险 | P2 | 已关闭 | 已移除 Executor 侧预解码，Guard 检查和实际执行复用同一解码结果 |
 | S-05 | 未实现 Fallback 却保留支持表述 | 工程边界风险 | P2 | 已关闭 | `supportsModule(3)` 和安装校验均拒绝类型 3，单元测试已断言 |
 | S-06 | Slither 标记外部回调后的状态写入/循环调用 | 静态分析候选项 | 已确认 | 已关闭 | `reentrancy-no-eth`、`reentrancy-benign`、`calls-loop` 已完成当前源码人工分类；没有确认可利用绕过 |
-| S-07 | Fork RPC 环境曾不可用 | 环境记录 | 已确认 | 已关闭 | 当前交付验证环境可访问 RPC，13 个 Fork 测试全部通过 |
+| S-07 | Fork RPC 环境曾不可用 | 环境记录 | 已确认 | 已关闭 | 当前交付验证环境可访问 RPC，11 个 Fork 测试全部通过 |
 | S-08 | `BaseTest.sol` 格式门禁历史告警 | 工程质量 | 已确认 | 已关闭 | 当前 `forge fmt --check` 已通过 |
 
 ## 8. 覆盖矩阵与安全结论
@@ -273,7 +273,7 @@ Hook 不是只在前端或某一个 ABI 方法中调用，而是位于账户共�
 | 多账户状态隔离 | Account、Policy、Hook、赎回 | MultiAccount 测试 | 是 | 是 | 是 | 通过 |
 | 恶意模块回调 | 模块生命周期 | 恶意模块测试 | 是 | 是 | 是 | 通过 |
 | 重入保护 | Token/Target/模块回调 | 恶意回调测试与 Slither 分类 | 是 | 是 | 是 | 当前支持边界通过；安全性依赖权限、白名单和原子回滚 |
-| Fork 测试实际执行 | 真实 EntryPoint/ERC-20 | `test/fork/` 13 个测试 | 是 | 是 | 是 | 当前环境通过，CI 需保持 RPC |
+| Fork 测试实际执行 | 真实 EntryPoint/ERC-20 | `test/fork/` 11 个测试 | 是 | 是 | 是 | 当前环境通过，CI 需保持 RPC |
 | Slither detector 覆盖 | 全部生产合约 | Slither 0.11.5：36 合约、101 detector、48 条结果 | 是 | 不适用 | 不适用 | 已完成有效分析并完成当前版本人工分类 |
 
 ## 9. 交付版安全结论

@@ -30,7 +30,31 @@ contract FrequencyLimitPolicyTest is Test {
         policy.check(_context());
         PolicyTypes.FrequencyPolicy memory current = policy.frequencyPolicy(account, asset);
         assertEq(current.txCount, 1);
-        assertEq(current.windowStart, block.timestamp);
+        // 滚动时按当前 windowSeconds 重新固定到期时刻，而不是记录起点
+        assertEq(current.windowEnd, block.timestamp + 10);
+    }
+
+    // 测试修改配置不清空已用次数，上限调小时当前窗口内拒绝新增
+    function test_ConfigUpdateKeepsCountAndFailsClosed() public {
+        policy.setFrequencyPolicy(account, asset, _input(true, 3, 1000));
+        policy.check(_context());
+        policy.check(_context());
+        policy.check(_context());
+
+        PolicyTypes.FrequencyPolicy memory opened = policy.frequencyPolicy(account, asset);
+        assertEq(opened.txCount, 3);
+        assertEq(opened.windowEnd, block.timestamp + 1000);
+
+        // 窗口内把次数上限调到 1，窗长也改短
+        policy.setFrequencyPolicy(account, asset, _input(true, 1, 10));
+        PolicyTypes.FrequencyPolicy memory updated = policy.frequencyPolicy(account, asset);
+        assertEq(updated.txCount, 3, "count must be preserved");
+        assertEq(updated.windowEnd, block.timestamp + 1000, "window end must not be recomputed");
+
+        vm.expectRevert(
+            abi.encodeWithSelector(FrequencyLimitPolicy.WindowCountAlreadyExceeded.selector, asset, 3, 1)
+        );
+        policy.check(_context());
     }
 
     // 测试缺失或无效的频率配置均被拒绝

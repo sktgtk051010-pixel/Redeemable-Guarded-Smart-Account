@@ -16,6 +16,13 @@ interface IAmountLimitPolicy is IRiskPolicy {
     function setAmountPolicy(address account, address asset, PolicyTypes.PolicyInput calldata input) external;
 
     /**
+     * @notice 清空账户对应资产当前窗口的累计金额并重新开始计窗。
+     * @param account 智能账户地址
+     * @param asset 风控资产地址
+     */
+    function resetWindow(address account, address asset) external;
+
+    /**
      * @notice 读取账户对应资产的金额限额策略配置。
      * @param account 智能账户地址
      * @param asset 风控资产地址
@@ -37,6 +44,13 @@ interface IFrequencyLimitPolicy is IRiskPolicy {
      * @param input 新的策略配置输入
      */
     function setFrequencyPolicy(address account, address asset, PolicyTypes.PolicyInput calldata input) external;
+
+    /**
+     * @notice 清空账户对应资产当前窗口的交易次数并重新开始计窗。
+     * @param account 智能账户地址
+     * @param asset 风控资产地址
+     */
+    function resetWindow(address account, address asset) external;
 
     /**
      * @notice 读取账户对应资产的频率限额策略配置。

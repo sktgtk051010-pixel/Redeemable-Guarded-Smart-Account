@@ -7,9 +7,77 @@ import {DenylistPolicy} from "../../src/policies/DenylistPolicy.sol";
 import {AccountFixture} from "../fixtures/AccountFixture.sol";
 
 contract PolicyEngineIntegrationTest is AccountFixture {
+    event WindowReset(address indexed account, address indexed asset, uint64 resetAt);
+
     // 初始化测试账户、模块和策略配置
     function setUp() public {
         _setUpAccount(102);
+    }
+
+    // 窗口中途调整限额和窗长：不得清空已用金额/次数，也不得移动当前窗口到期时刻
+    function test_MidWindowLimitUpdateDoesNotRefillBudget() public {
+        vm.deal(address(account), 1_000 ether);
+        // 单笔 100、窗口 100、窗长 1 天
+        _configurePolicy(account, address(0), 100 ether, 100 ether, 5);
+
+        vm.prank(owner);
+        account.execute(SINGLE_MODE, _singleNative(address(target), 90 ether));
+
+        (PolicyTypes.AmountPolicy memory beforeUpdate, PolicyTypes.FrequencyPolicy memory freqBefore) =
+            policyManager.assetPolicies(address(account), address(0));
+        assertEq(beforeUpdate.spentInWindow, 90 ether);
+        assertEq(freqBefore.txCount, 1);
+        uint64 windowEndBefore = beforeUpdate.windowEnd;
+        assertGt(windowEndBefore, 0, "window must be open");
+
+        // 窗口尚未到期时调高上限，同时把窗长从 1 天改成 1 小时
+        policyManager.queueLimitPolicyUpdate(
+            address(account), address(0), PolicyTypes.PolicyInput(true, 150 ether, 150 ether, 5, 1 hours)
+        );
+        vm.warp(block.timestamp + POLICY_DELAY + 1);
+        policyManager.executeLimitPolicyUpdate(address(account), address(0));
+
+        (PolicyTypes.AmountPolicy memory afterUpdate, PolicyTypes.FrequencyPolicy memory freqAfter) =
+            policyManager.assetPolicies(address(account), address(0));
+        assertEq(afterUpdate.maxWindowAmount, 150 ether, "new limit applies immediately");
+        assertEq(afterUpdate.windowSeconds, 1 hours, "new length stored for next window");
+        assertEq(afterUpdate.spentInWindow, 90 ether, "spentInWindow must not be cleared");
+        assertEq(afterUpdate.windowEnd, windowEndBefore, "current window end must not move");
+        assertEq(freqAfter.txCount, 1, "txCount must not be cleared");
+
+        // 剩余额度应为 150 - 90 = 60，而不是新的整额 150
+        vm.prank(owner);
+        account.execute(SINGLE_MODE, _singleNative(address(target), 60 ether));
+
+        vm.expectRevert(
+            abi.encodeWithSelector(AmountLimitPolicy.WindowAmountExceeded.selector, address(0), 151 ether, 150 ether)
+        );
+        vm.prank(owner);
+        account.execute(SINGLE_MODE, _singleNative(address(target), 1 ether));
+    }
+
+    // 只有显式 resetWindow 才清空账本，并发出可审计事件
+    function test_ResetWindowClearsCountersAndEmits() public {
+        vm.deal(address(account), 1_000 ether);
+        _configurePolicy(account, address(0), 100 ether, 100 ether, 5);
+
+        vm.prank(owner);
+        account.execute(SINGLE_MODE, _singleNative(address(target), 90 ether));
+
+        vm.expectEmit(true, true, false, false, address(policyManager));
+        emit WindowReset(address(account), address(0), uint64(block.timestamp));
+        policyManager.resetWindow(address(account), address(0));
+
+        (PolicyTypes.AmountPolicy memory amount, PolicyTypes.FrequencyPolicy memory frequency) =
+            policyManager.assetPolicies(address(account), address(0));
+        assertEq(amount.spentInWindow, 0);
+        assertEq(frequency.txCount, 0);
+        assertEq(amount.windowEnd, 0, "next check reopens the window");
+        assertEq(amount.maxWindowAmount, 100 ether, "limits untouched");
+
+        // 重置后才重新获得完整窗口额度
+        vm.prank(owner);
+        account.execute(SINGLE_MODE, _singleNative(address(target), 100 ether));
     }
 
     // 测试三种策略共同检查一笔账户执行

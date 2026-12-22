@@ -26,6 +26,19 @@ contract ExecutionDecoderFuzzTest is Test {
         assertEq(decoder.isSupported(mode), expected);
     }
 
+    // 测试标准 single/batch mode 向量，不复制生产函数的判断表达式
+    function test_SupportsCanonicalSingleAndBatchModes() public view {
+        assertTrue(decoder.isSupported(bytes32(0)));
+        assertTrue(decoder.isSupported(bytes32(uint256(1) << 248)));
+    }
+
+    // 测试非默认 execution type、未知 call type 和非零保留位均被拒绝
+    function test_RejectsNonCanonicalModeVectors() public view {
+        assertFalse(decoder.isSupported(bytes32(uint256(1) << 240)));
+        assertFalse(decoder.isSupported(bytes32(uint256(2) << 248)));
+        assertFalse(decoder.isSupported(bytes32(uint256(1))));
+    }
+
     // 测试随机短编码均被单笔解码器拒绝
     function testFuzz_SingleDecoderRejectsEveryShortEncoding(uint8 rawLength) public {
         uint256 length = bound(rawLength, 0, 51);

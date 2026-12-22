@@ -122,6 +122,14 @@ interface RiskEvents {
     event PolicyUpdateCancelled(address indexed account, address indexed asset);
 
     /**
+     * @notice 账户对应资产的当前窗口被显式清空并重新开窗时触发
+     * @param account 对应的智能账户地址
+     * @param asset 窗口被重置的资产地址，address(0) 表示原生 ETH
+     * @param resetAt 重置发生的链上时间戳，也是新窗口的起点
+     */
+    event WindowReset(address indexed account, address indexed asset, uint64 resetAt);
+
+    /**
      * @notice denylist 变更请求进入等待队列时触发，尚不表示状态已经生效
      * @param account 对应的智能账户地址
      * @param target 待修改 denylist 状态的目标地址

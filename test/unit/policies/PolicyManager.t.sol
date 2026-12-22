@@ -272,7 +272,8 @@ contract PolicyManagerTest is AccountFixture {
         assertEq(amount.windowSeconds, 200);
     }
 
-    // 构造测试用的金额段输入    function _amountInput(uint128 single, uint128 window, uint32 seconds_)
+    // 构造测试用的金额段输入
+    function _amountInput(uint128 single, uint128 window, uint32 seconds_)
         private
         pure
         returns (PolicyTypes.AmountInput memory)

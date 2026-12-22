@@ -74,7 +74,7 @@ Date:
 | T-22 | 依赖故障 | EntryPoint/Bundler/PolicyAdmin 不可用的模拟 | 观察失败和恢复路径 | 只影响可用性，不改变安全状态；Owner 赎回语义可解释 | INV-15 | P1 | 依赖故障边界已记录 |
 | T-23 | Invariant/Fuzz | 随机金额、时间、状态、操作序列 | 执行任意合法/非法序列 | INV-01–15 始终成立或操作明确失败 | 全部 | P0 | 已验证 |
 | T-24 | 构建/存储 | 固定 toolchain 和依赖 | 生成 bytecode/Manifest，重复构建并运行跨账户 storage isolation | 状态归属、account mapping 隔离、hash、编译参数和版本可复现 | INV-14 | P0 | 已验证 |
-| T-25 | Gas 基线 | 非 Fork 测试的执行 Gas | 使用 `forge snapshot` 生成基线，使用 `forge snapshot --check` 校验 | 已提交快照与当前结果一致；Gas 数值不改变安全和权限结论 | N/A | P2 | CI 门禁 |
+| T-25 | Gas 基线 | 非 Fork 测试的执行 Gas | 使用 `forge snapshot` 生成基线，使用 `forge snapshot --check` 校验；快照必须在 CI 固定的同一 Foundry 版本下生成 | 已提交快照与当前结果一致；Gas 数值不改变安全和权限结论 | N/A | P2 | CI 门禁（Foundry 版本已在 workflow 中固定） |
 | T-26 | 测试网 | Manifest、部署脚本和网络配置 | DeployAll dry-run、配置校验和验收记录 | chain id、EntryPoint、模块绑定和策略绑定符合交付配置 | A-05 | P1 | Sepolia dry-run 已验证；真实广播属于网络运维步骤 |
 | T-27 | 构造器/部署配置 | 零地址、EOA、普通合约、canonical EntryPoint | 部署 Account、Factory，并运行部署/Fork 配置校验 | 只有 canonical v0.7 地址且存在链上代码时成功 | INV-16 | P0 | 本地和 Mainnet Fork 均已验证 |
 | T-28 | 配置/窗口状态 | 窗口内已用 90、上限 100 | 调高上限到 150 并把窗长改成 1 小时；调低上限到 50；显式 `resetWindow` | 可用额度 = 新上限 − 已用值（60，而非 150）；窗长变更不移动当前窗口终点；已用值超新上限时 fail-closed；`resetWindow` 清零计数并发出 `WindowReset` | INV-03/10 | P0 | 已验证 |

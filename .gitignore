@@ -20,7 +20,3 @@ docs/
 .env
 .env.*
 !.env.example
-
-/lcov.info
-
-/gas-snapshot

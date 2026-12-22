@@ -21,6 +21,11 @@ jobs:
 
       - name: Install Foundry
         uses: foundry-rs/foundry-toolchain@v1
+        with:
+          # 必须固定版本：.gas-snapshot 记录的是绝对 Gas 数值，
+          # 不同 forge 版本会让所有条目整体漂移，导致 snapshot 门禁全量报错。
+          # 升级时必须本地用同一版本重新生成 .gas-snapshot 并在同一提交里更新。
+          version: v1.7.1
 
       - name: Show Forge version
         run: forge --version

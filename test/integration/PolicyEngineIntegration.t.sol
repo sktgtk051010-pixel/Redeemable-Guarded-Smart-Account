@@ -36,9 +36,7 @@ contract PolicyEngineIntegrationTest is AccountFixture {
             address(0),
             true,
             PolicyTypes.AmountInput({
-                maxSingleAmount: 150 ether,
-                maxWindowAmount: 150 ether,
-                windowSeconds: uint32(1 hours)
+                maxSingleAmount: 150 ether, maxWindowAmount: 150 ether, windowSeconds: uint32(1 hours)
             }),
             PolicyTypes.FrequencyInput({maxTxCount: 5, windowSeconds: uint32(1 hours)})
         );
@@ -112,7 +110,9 @@ contract PolicyEngineIntegrationTest is AccountFixture {
             address(account),
             address(0),
             true,
-            PolicyTypes.AmountInput({maxSingleAmount: 1 ether, maxWindowAmount: 1 ether, windowSeconds: uint32(1 days)}),
+            PolicyTypes.AmountInput({
+                maxSingleAmount: 1 ether, maxWindowAmount: 1 ether, windowSeconds: uint32(1 days)
+            }),
             PolicyTypes.FrequencyInput({maxTxCount: 1, windowSeconds: uint32(1 days)})
         );
         vm.warp(block.timestamp + POLICY_DELAY + 1);

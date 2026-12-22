@@ -21,6 +21,8 @@ contract PolicyManager is IPolicyManager, RiskEvents {
     error OnlyPolicyAdmin();
     error PolicyDelayRequired();
     error InvalidHookContext();
+    /// @notice 该账户资产已有待生效的限额配置更新，必须先取消或执行后才能重新排队。
+    error PolicyUpdatePending();
 
     /// @notice 策略检查收到的执行列表为空。
     error EmptyExecutionBatch();
@@ -97,6 +99,17 @@ contract PolicyManager is IPolicyManager, RiskEvents {
     modifier onlyPolicyAdmin(address account) {
         PolicyAccountConfig storage config = _accounts[account];
         if (!config.initialized || msg.sender != config.policyAdmin) revert OnlyPolicyAdmin();
+        _;
+    }
+
+    /**
+     * @notice 要求该账户资产当前没有待生效的限额配置更新。
+     * @dev 防止第二次排队静默替换已经公开可见的待生效配置；需要替换时必须先 cancelLimitPolicyUpdate。
+     * @param account 智能账户地址
+     * @param asset 风控资产地址
+     */
+    modifier noPendingPolicyUpdate(address account, address asset) {
+        if (_pendingPolicies[account][asset].exists) revert PolicyUpdatePending();
         _;
     }
 
@@ -223,6 +236,7 @@ contract PolicyManager is IPolicyManager, RiskEvents {
     /**
      * @notice 为账户排队一项延迟生效的金额限额配置更新。
      * @dev 只写入金额段；频率策略配置和两条策略的启用开关都不会被修改。
+     *      若该账户资产已有待生效配置，则 revert PolicyUpdatePending，必须先取消再排队。
      * @param account 智能账户地址
      * @param asset 风控资产地址
      * @param input 金额段配置输入
@@ -231,6 +245,7 @@ contract PolicyManager is IPolicyManager, RiskEvents {
         external
         override
         onlyPolicyAdmin(account)
+        noPendingPolicyUpdate(account, asset)
     {
         _validateAmountInput(input);
 
@@ -253,6 +268,7 @@ contract PolicyManager is IPolicyManager, RiskEvents {
     /**
      * @notice 为账户排队一项延迟生效的频率限额配置更新。
      * @dev 只写入频率段；金额策略配置和两条策略的启用开关都不会被修改。
+     *      若该账户资产已有待生效配置，则 revert PolicyUpdatePending，必须先取消再排队。
      * @param account 智能账户地址
      * @param asset 风控资产地址
      * @param input 频率段配置输入
@@ -261,6 +277,7 @@ contract PolicyManager is IPolicyManager, RiskEvents {
         external
         override
         onlyPolicyAdmin(account)
+        noPendingPolicyUpdate(account, asset)
     {
         _validateFrequencyInput(input);
 
@@ -283,6 +300,7 @@ contract PolicyManager is IPolicyManager, RiskEvents {
     /**
      * @notice 为账户排队一项延迟生效的完整限额配置更新（金额段 + 频率段 + 启用开关）。
      * @dev 该入口是唯一能改写两条策略 enabled 的路径；只调整额度时请使用金额或频率专用入口。
+     *      若该账户资产已有待生效配置，则 revert PolicyUpdatePending，必须先取消再排队。
      * @param account 智能账户地址
      * @param asset 风控资产地址
      * @param enabled 是否启用该资产的金额和频率策略；false 表示该资产不再通过风控检查
@@ -295,7 +313,7 @@ contract PolicyManager is IPolicyManager, RiskEvents {
         bool enabled,
         PolicyTypes.AmountInput calldata amount,
         PolicyTypes.FrequencyInput calldata frequency
-    ) external override onlyPolicyAdmin(account) {
+    ) external override onlyPolicyAdmin(account) noPendingPolicyUpdate(account, asset) {
         _validateAmountInput(amount);
         _validateFrequencyInput(frequency);
 

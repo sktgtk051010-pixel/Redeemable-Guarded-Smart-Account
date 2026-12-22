@@ -35,7 +35,9 @@ contract AccountHandler {
             address(account),
             address(0),
             true,
-            PolicyTypes.AmountInput({maxSingleAmount: 2 ether, maxWindowAmount: 5 ether, windowSeconds: uint32(1 days)}),
+            PolicyTypes.AmountInput({
+                maxSingleAmount: 2 ether, maxWindowAmount: 5 ether, windowSeconds: uint32(1 days)
+            }),
             PolicyTypes.FrequencyInput({maxTxCount: 5, windowSeconds: uint32(1 days)})
         );
         VM.warp(block.timestamp + 1 hours + 1);

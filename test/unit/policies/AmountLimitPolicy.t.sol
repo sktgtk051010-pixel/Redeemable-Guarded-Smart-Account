@@ -45,10 +45,14 @@ contract AmountLimitPolicyTest is Test {
         policy.check(_context(1));
 
         vm.expectRevert(bytes("Amount policy window must be greater than zero"));
-        policy.setAmountPolicy(account, asset, PolicyTypes.AmountInput({maxSingleAmount: 10, maxWindowAmount: 20, windowSeconds: 0}));
+        policy.setAmountPolicy(
+            account, asset, PolicyTypes.AmountInput({maxSingleAmount: 10, maxWindowAmount: 20, windowSeconds: 0})
+        );
 
         vm.expectRevert(bytes("Single amount limit exceeds window amount limit"));
-        policy.setAmountPolicy(account, asset, PolicyTypes.AmountInput({maxSingleAmount: 21, maxWindowAmount: 20, windowSeconds: 1}));
+        policy.setAmountPolicy(
+            account, asset, PolicyTypes.AmountInput({maxSingleAmount: 21, maxWindowAmount: 20, windowSeconds: 1})
+        );
 
         _set(true, 10, 20, 1);
         vm.expectRevert(abi.encodeWithSelector(AmountLimitPolicy.SingleLimitExceeded.selector, asset, 11, 10));
@@ -62,7 +66,9 @@ contract AmountLimitPolicyTest is Test {
     // 测试只调整金额配置不会改写启用开关
     function test_ConfigUpdateDoesNotChangeEnabled() public {
         _set(true, 100, 100, 1000);
-        policy.setAmountPolicy(account, asset, PolicyTypes.AmountInput({maxSingleAmount: 90, maxWindowAmount: 90, windowSeconds: 10}));
+        policy.setAmountPolicy(
+            account, asset, PolicyTypes.AmountInput({maxSingleAmount: 90, maxWindowAmount: 90, windowSeconds: 10})
+        );
         assertTrue(policy.amountPolicy(account, asset).enabled, "enabled must not be touched by setAmountPolicy");
     }
 
@@ -76,7 +82,9 @@ contract AmountLimitPolicyTest is Test {
         assertEq(opened.windowEnd, block.timestamp + 1000);
 
         // 窗口内调高上限、同时把窗长缩短到 10 秒
-        policy.setAmountPolicy(account, asset, PolicyTypes.AmountInput({maxSingleAmount: 90, maxWindowAmount: 90, windowSeconds: 10}));
+        policy.setAmountPolicy(
+            account, asset, PolicyTypes.AmountInput({maxSingleAmount: 90, maxWindowAmount: 90, windowSeconds: 10})
+        );
         PolicyTypes.AmountPolicy memory updated = policy.amountPolicy(account, asset);
         assertEq(updated.spentInWindow, 80, "spent must be preserved");
         assertEq(updated.windowEnd, block.timestamp + 1000, "window end must not be recomputed");
@@ -92,7 +100,9 @@ contract AmountLimitPolicyTest is Test {
         _set(true, 100, 100, 1000);
         policy.check(_context(80));
 
-        policy.setAmountPolicy(account, asset, PolicyTypes.AmountInput({maxSingleAmount: 60, maxWindowAmount: 60, windowSeconds: 1000}));
+        policy.setAmountPolicy(
+            account, asset, PolicyTypes.AmountInput({maxSingleAmount: 60, maxWindowAmount: 60, windowSeconds: 1000})
+        );
         vm.expectRevert(abi.encodeWithSelector(AmountLimitPolicy.WindowAlreadyExceeded.selector, asset, 80, 60));
         policy.check(_context(1));
     }
@@ -108,7 +118,9 @@ contract AmountLimitPolicyTest is Test {
     function test_RevertWhen_UnauthorizedOrZeroAccountInstall() public {
         vm.expectRevert(AmountLimitPolicy.OnlyPolicyManager.selector);
         vm.prank(address(0xB0));
-        policy.setAmountPolicy(account, asset, PolicyTypes.AmountInput({maxSingleAmount: 1, maxWindowAmount: 1, windowSeconds: 1}));
+        policy.setAmountPolicy(
+            account, asset, PolicyTypes.AmountInput({maxSingleAmount: 1, maxWindowAmount: 1, windowSeconds: 1})
+        );
 
         vm.expectRevert(AmountLimitPolicy.OnlyPolicyManager.selector);
         vm.prank(address(0xB0));
@@ -131,7 +143,9 @@ contract AmountLimitPolicyTest is Test {
     // 设置金额段配置与启用开关
     function _set(bool enabled, uint128 single, uint128 window, uint32 seconds_) private {
         policy.setAmountPolicy(
-            account, asset, PolicyTypes.AmountInput({maxSingleAmount: single, maxWindowAmount: window, windowSeconds: seconds_})
+            account,
+            asset,
+            PolicyTypes.AmountInput({maxSingleAmount: single, maxWindowAmount: window, windowSeconds: seconds_})
         );
         policy.setAmountEnabled(account, asset, enabled);
     }

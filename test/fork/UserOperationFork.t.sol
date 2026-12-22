@@ -137,7 +137,9 @@ contract UserOperationForkTest is ForkFixture {
             address(account),
             address(0),
             true,
-            PolicyTypes.AmountInput({maxSingleAmount: 1 ether, maxWindowAmount: 2 ether, windowSeconds: uint32(1 days)}),
+            PolicyTypes.AmountInput({
+                maxSingleAmount: 1 ether, maxWindowAmount: 2 ether, windowSeconds: uint32(1 days)
+            }),
             PolicyTypes.FrequencyInput({maxTxCount: 2, windowSeconds: uint32(1 days)})
         );
         vm.warp(block.timestamp + 1 hours + 1);
@@ -200,7 +202,9 @@ contract UserOperationForkTest is ForkFixture {
             address(scenario.account),
             address(0),
             true,
-            PolicyTypes.AmountInput({maxSingleAmount: 1 ether, maxWindowAmount: 2 ether, windowSeconds: uint32(1 days)}),
+            PolicyTypes.AmountInput({
+                maxSingleAmount: 1 ether, maxWindowAmount: 2 ether, windowSeconds: uint32(1 days)
+            }),
             PolicyTypes.FrequencyInput({maxTxCount: 2, windowSeconds: uint32(1 days)})
         );
         vm.warp(block.timestamp + 1 hours + 1);

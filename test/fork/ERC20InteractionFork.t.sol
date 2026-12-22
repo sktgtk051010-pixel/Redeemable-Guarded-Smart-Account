@@ -100,9 +100,7 @@ contract ERC20InteractionForkTest is ForkFixture {
             token,
             true,
             PolicyTypes.AmountInput({
-                maxSingleAmount: maxSingleAmount,
-                maxWindowAmount: maxWindowAmount,
-                windowSeconds: uint32(1 days)
+                maxSingleAmount: maxSingleAmount, maxWindowAmount: maxWindowAmount, windowSeconds: uint32(1 days)
             }),
             PolicyTypes.FrequencyInput({maxTxCount: 2, windowSeconds: uint32(1 days)})
         );

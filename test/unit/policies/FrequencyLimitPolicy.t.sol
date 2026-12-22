@@ -101,7 +101,9 @@ contract FrequencyLimitPolicyTest is Test {
 
     // 设置频率段配置与启用开关
     function _set(bool enabled, uint32 count, uint32 seconds_) private {
-        policy.setFrequencyPolicy(account, asset, PolicyTypes.FrequencyInput({maxTxCount: count, windowSeconds: seconds_}));
+        policy.setFrequencyPolicy(
+            account, asset, PolicyTypes.FrequencyInput({maxTxCount: count, windowSeconds: seconds_})
+        );
         policy.setFrequencyEnabled(account, asset, enabled);
     }
 

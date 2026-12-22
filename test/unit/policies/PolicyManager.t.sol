@@ -116,13 +116,19 @@ contract PolicyManagerTest is AccountFixture {
         policyManager.queueFrequencyPolicyUpdate(address(account), address(0), _frequencyInput(1, 0));
 
         vm.expectRevert(bytes("Amount policy window must be greater than zero"));
-        policyManager.queueLimitPolicyUpdate(address(account), address(0), true, _amountInput(1, 1, 0), _frequencyInput(1, 1));
+        policyManager.queueLimitPolicyUpdate(
+            address(account), address(0), true, _amountInput(1, 1, 0), _frequencyInput(1, 1)
+        );
 
         vm.expectRevert(bytes("Single amount limit exceeds window amount limit"));
-        policyManager.queueLimitPolicyUpdate(address(account), address(0), true, _amountInput(2, 1, 1), _frequencyInput(1, 1));
+        policyManager.queueLimitPolicyUpdate(
+            address(account), address(0), true, _amountInput(2, 1, 1), _frequencyInput(1, 1)
+        );
 
         vm.expectRevert(bytes("Frequency policy window must be greater than zero"));
-        policyManager.queueLimitPolicyUpdate(address(account), address(0), true, _amountInput(1, 1, 1), _frequencyInput(1, 0));
+        policyManager.queueLimitPolicyUpdate(
+            address(account), address(0), true, _amountInput(1, 1, 1), _frequencyInput(1, 0)
+        );
 
         vm.expectRevert(abi.encodeWithSelector(CommonErrors.InvalidTarget.selector, address(0)));
         policyManager.queueDenylistPolicyUpdate(address(account), address(0), true);
@@ -220,7 +226,11 @@ contract PolicyManagerTest is AccountFixture {
         _configurePolicy(account, address(0), 5 ether, 10 ether, 4);
 
         policyManager.queueLimitPolicyUpdate(
-            address(account), address(0), false, _amountInput(5 ether, 10 ether, uint32(1 days)), _frequencyInput(4, uint32(1 days))
+            address(account),
+            address(0),
+            false,
+            _amountInput(5 ether, 10 ether, uint32(1 days)),
+            _frequencyInput(4, uint32(1 days))
         );
         vm.warp(block.timestamp + POLICY_DELAY + 1);
         policyManager.executeLimitPolicyUpdate(address(account), address(0));
@@ -231,8 +241,38 @@ contract PolicyManagerTest is AccountFixture {
         assertFalse(frequency.enabled, "frequency switch must be written by the combined entry");
     }
 
-    // 构造测试用的金额段输入
-    function _amountInput(uint128 single, uint128 window, uint32 seconds_)
+    // 测试已有待生效配置时禁止再次排队，必须先显式取消
+    function test_RevertWhen_PolicyUpdateAlreadyPending() public {
+        policyManager.queueAmountPolicyUpdate(address(account), address(0), _amountInput(5 ether, 10 ether, 100));
+
+        vm.expectRevert(PolicyManager.PolicyUpdatePending.selector);
+        policyManager.queueAmountPolicyUpdate(address(account), address(0), _amountInput(6 ether, 12 ether, 200));
+
+        vm.expectRevert(PolicyManager.PolicyUpdatePending.selector);
+        policyManager.queueFrequencyPolicyUpdate(address(account), address(0), _frequencyInput(3, 100));
+
+        vm.expectRevert(PolicyManager.PolicyUpdatePending.selector);
+        policyManager.queueLimitPolicyUpdate(
+            address(account),
+            address(0),
+            true,
+            _amountInput(5 ether, 10 ether, uint32(1 days)),
+            _frequencyInput(2, uint32(1 days))
+        );
+
+        // 取消后可以重新排队，并且只有最后排队的配置生效
+        policyManager.cancelLimitPolicyUpdate(address(account), address(0));
+        policyManager.queueAmountPolicyUpdate(address(account), address(0), _amountInput(6 ether, 12 ether, 200));
+        vm.warp(block.timestamp + POLICY_DELAY + 1);
+        policyManager.executeLimitPolicyUpdate(address(account), address(0));
+
+        (PolicyTypes.AmountPolicy memory amount,) = policyManager.assetPolicies(address(account), address(0));
+        assertEq(amount.maxSingleAmount, 6 ether);
+        assertEq(amount.maxWindowAmount, 12 ether);
+        assertEq(amount.windowSeconds, 200);
+    }
+
+    // 构造测试用的金额段输入    function _amountInput(uint128 single, uint128 window, uint32 seconds_)
         private
         pure
         returns (PolicyTypes.AmountInput memory)
@@ -241,11 +281,7 @@ contract PolicyManagerTest is AccountFixture {
     }
 
     // 构造测试用的频率段输入
-    function _frequencyInput(uint32 count, uint32 seconds_)
-        private
-        pure
-        returns (PolicyTypes.FrequencyInput memory)
-    {
+    function _frequencyInput(uint32 count, uint32 seconds_) private pure returns (PolicyTypes.FrequencyInput memory) {
         return PolicyTypes.FrequencyInput({maxTxCount: count, windowSeconds: seconds_});
     }
 }

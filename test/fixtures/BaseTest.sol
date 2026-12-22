@@ -85,11 +85,7 @@ abstract contract BaseTest is CanonicalEntryPointFixture {
             address(account),
             asset,
             true,
-            PolicyTypes.AmountInput({
-                maxSingleAmount: single,
-                maxWindowAmount: window,
-                windowSeconds: windowSeconds
-            }),
+            PolicyTypes.AmountInput({maxSingleAmount: single, maxWindowAmount: window, windowSeconds: windowSeconds}),
             PolicyTypes.FrequencyInput({maxTxCount: count, windowSeconds: windowSeconds})
         );
         vm.warp(block.timestamp + POLICY_DELAY + 1);

@@ -33,7 +33,7 @@ FrequencyLimitPolicyTest:test_RevertWhen_MissingOrInvalidConfiguration() (gas: 4
 FrequencyLimitPolicyTest:test_RevertWhen_UnauthorizedOrZeroAccountInstall() (gas: 18076)
 FrequencyLimitPolicyTest:test_WindowCountAndReset() (gas: 56157)
 FrequencyWindowFuzzTest:testFuzz_FrequencyLimitRejectsOnlyAfterCount(uint256) (runs: 256, μ: 265343, ~: 322783)
-FrequencyWindowFuzzTest:testFuzz_WindowBoundaryResets(uint256) (runs: 256, μ: 376026, ~: 360954)
+FrequencyWindowFuzzTest:testFuzz_WindowBoundaryResets(uint256) (runs: 256, μ: 376026, ~: 391283)
 GuardedAccountFactoryTest:test_ConstructorRejectsInvalidCanonicalModules() (gas: 3193285)
 GuardedAccountFactoryTest:test_Create2AddressAndAtomicInitialization() (gas: 2907821)
 GuardedAccountFactoryTest:test_DifferentConfigurationProducesDifferentAddresses() (gas: 69585)

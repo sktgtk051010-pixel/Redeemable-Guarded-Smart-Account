@@ -134,7 +134,11 @@ contract UserOperationForkTest is ForkFixture {
         vm.deal(address(account), 10 ether);
         vm.deal(address(this), 1 ether);
         policyManager.queueLimitPolicyUpdate(
-            address(account), address(0), PolicyTypes.PolicyInput(true, 1 ether, 2 ether, 2, 1 days)
+            address(account),
+            address(0),
+            true,
+            PolicyTypes.AmountInput({maxSingleAmount: 1 ether, maxWindowAmount: 2 ether, windowSeconds: uint32(1 days)}),
+            PolicyTypes.FrequencyInput({maxTxCount: 2, windowSeconds: uint32(1 days)})
         );
         vm.warp(block.timestamp + 1 hours + 1);
         policyManager.executeLimitPolicyUpdate(address(account), address(0));
@@ -193,7 +197,11 @@ contract UserOperationForkTest is ForkFixture {
         scenario.beneficiary = vm.addr(0xBEEF);
         vm.deal(scenario.beneficiary, 1 ether);
         policyManager.queueLimitPolicyUpdate(
-            address(scenario.account), address(0), PolicyTypes.PolicyInput(true, 1 ether, 2 ether, 2, 1 days)
+            address(scenario.account),
+            address(0),
+            true,
+            PolicyTypes.AmountInput({maxSingleAmount: 1 ether, maxWindowAmount: 2 ether, windowSeconds: uint32(1 days)}),
+            PolicyTypes.FrequencyInput({maxTxCount: 2, windowSeconds: uint32(1 days)})
         );
         vm.warp(block.timestamp + 1 hours + 1);
         policyManager.executeLimitPolicyUpdate(address(scenario.account), address(0));

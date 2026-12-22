@@ -22,9 +22,7 @@ jobs:
       - name: Install Foundry
         uses: foundry-rs/foundry-toolchain@v1
         with:
-          # 必须固定版本：.gas-snapshot 记录的是绝对 Gas 数值，
-          # 不同 forge 版本会让所有条目整体漂移，导致 snapshot 门禁全量报错。
-          # 升级时必须本地用同一版本重新生成 .gas-snapshot 并在同一提交里更新。
+          # 必须固定版本：Gas 数值与 forge 构建绑定，换版本会让所有条目整体漂移。
           version: v1.7.1
 
       - name: Show Forge version
@@ -39,5 +37,16 @@ jobs:
       - name: Run Forge tests
         run: forge test --no-match-path 'test/fork/**' -vvv
 
-      - name: Check gas snapshots
-        run: forge snapshot --check --no-match-path 'test/fork/**'
+      # 当前阶段：.gas-snapshot 不入库，因此这里只生成、不比对，不会让 CI 变红。
+      # 每次运行都产出 artifact，保证 Gas 数据随时可查、不需要人工记得去跑。
+      # 发布前统一生成正式基线时：把 artifact 里的 .gas-snapshot 提交入库，
+      # 删除 .gitignore 中的 /.gas-snapshot 行，并把下面的生成步骤改回 --check 比对。
+      - name: Generate gas snapshot (artifact only)
+        run: forge snapshot --no-match-path 'test/fork/**'
+
+      - name: Upload gas snapshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: gas-snapshot
+          path: .gas-snapshot
+          if-no-files-found: error

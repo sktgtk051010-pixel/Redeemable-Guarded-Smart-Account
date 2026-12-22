@@ -20,7 +20,7 @@ contract AmountLimitPolicyTest is Test {
 
     // 测试金额策略在时间窗口边界处正确重置
     function test_BoundariesWindowAndReset() public {
-        policy.setAmountPolicy(account, asset, _input(true, 10, 20, 2, 100));
+        _set(true, 10, 20, 100);
         PolicyTypes.AmountPolicy memory current = policy.amountPolicy(account, asset);
         assertTrue(current.enabled);
         assertEq(current.maxSingleAmount, 10);
@@ -45,23 +45,30 @@ contract AmountLimitPolicyTest is Test {
         policy.check(_context(1));
 
         vm.expectRevert(bytes("Amount policy window must be greater than zero"));
-        policy.setAmountPolicy(account, asset, _input(true, 10, 20, 1, 0));
+        policy.setAmountPolicy(account, asset, PolicyTypes.AmountInput({maxSingleAmount: 10, maxWindowAmount: 20, windowSeconds: 0}));
 
         vm.expectRevert(bytes("Single amount limit exceeds window amount limit"));
-        policy.setAmountPolicy(account, asset, _input(true, 21, 20, 1, 1));
+        policy.setAmountPolicy(account, asset, PolicyTypes.AmountInput({maxSingleAmount: 21, maxWindowAmount: 20, windowSeconds: 1}));
 
-        policy.setAmountPolicy(account, asset, _input(true, 10, 20, 1, 1));
+        _set(true, 10, 20, 1);
         vm.expectRevert(abi.encodeWithSelector(AmountLimitPolicy.SingleLimitExceeded.selector, asset, 11, 10));
         policy.check(_context(11));
 
-        policy.setAmountPolicy(account, asset, _input(false, 10, 20, 1, 1));
+        _set(false, 10, 20, 1);
         vm.expectRevert(abi.encodeWithSelector(AmountLimitPolicy.PolicyMissing.selector, asset));
         policy.check(_context(1));
     }
 
+    // 测试只调整金额配置不会改写启用开关
+    function test_ConfigUpdateDoesNotChangeEnabled() public {
+        _set(true, 100, 100, 1000);
+        policy.setAmountPolicy(account, asset, PolicyTypes.AmountInput({maxSingleAmount: 90, maxWindowAmount: 90, windowSeconds: 10}));
+        assertTrue(policy.amountPolicy(account, asset).enabled, "enabled must not be touched by setAmountPolicy");
+    }
+
     // 测试修改配置只覆盖参数，不清空窗口状态、不移动到期时刻
     function test_ConfigUpdateKeepsWindowState() public {
-        policy.setAmountPolicy(account, asset, _input(true, 100, 100, 5, 1000));
+        _set(true, 100, 100, 1000);
         policy.check(_context(80));
 
         PolicyTypes.AmountPolicy memory opened = policy.amountPolicy(account, asset);
@@ -69,7 +76,7 @@ contract AmountLimitPolicyTest is Test {
         assertEq(opened.windowEnd, block.timestamp + 1000);
 
         // 窗口内调高上限、同时把窗长缩短到 10 秒
-        policy.setAmountPolicy(account, asset, _input(true, 90, 90, 5, 10));
+        policy.setAmountPolicy(account, asset, PolicyTypes.AmountInput({maxSingleAmount: 90, maxWindowAmount: 90, windowSeconds: 10}));
         PolicyTypes.AmountPolicy memory updated = policy.amountPolicy(account, asset);
         assertEq(updated.spentInWindow, 80, "spent must be preserved");
         assertEq(updated.windowEnd, block.timestamp + 1000, "window end must not be recomputed");
@@ -82,17 +89,17 @@ contract AmountLimitPolicyTest is Test {
 
     // 测试上限被调小到低于已用金额时，当前窗口内拒绝新增
     function test_RevertWhen_LimitLoweredBelowSpent() public {
-        policy.setAmountPolicy(account, asset, _input(true, 100, 100, 5, 1000));
+        _set(true, 100, 100, 1000);
         policy.check(_context(80));
 
-        policy.setAmountPolicy(account, asset, _input(true, 60, 60, 5, 1000));
+        policy.setAmountPolicy(account, asset, PolicyTypes.AmountInput({maxSingleAmount: 60, maxWindowAmount: 60, windowSeconds: 1000}));
         vm.expectRevert(abi.encodeWithSelector(AmountLimitPolicy.WindowAlreadyExceeded.selector, asset, 80, 60));
         policy.check(_context(1));
     }
 
     // 测试零窗口限额拒绝正金额
     function test_ZeroWindowLimitRejectsPositiveAmount() public {
-        policy.setAmountPolicy(account, asset, _input(true, 0, 0, 0, 1));
+        _set(true, 0, 0, 1);
         vm.expectRevert(abi.encodeWithSelector(AmountLimitPolicy.SingleLimitExceeded.selector, asset, 1, 0));
         policy.check(_context(1));
     }
@@ -101,7 +108,11 @@ contract AmountLimitPolicyTest is Test {
     function test_RevertWhen_UnauthorizedOrZeroAccountInstall() public {
         vm.expectRevert(AmountLimitPolicy.OnlyPolicyManager.selector);
         vm.prank(address(0xB0));
-        policy.setAmountPolicy(account, asset, _input(true, 1, 1, 1, 1));
+        policy.setAmountPolicy(account, asset, PolicyTypes.AmountInput({maxSingleAmount: 1, maxWindowAmount: 1, windowSeconds: 1}));
+
+        vm.expectRevert(AmountLimitPolicy.OnlyPolicyManager.selector);
+        vm.prank(address(0xB0));
+        policy.setAmountEnabled(account, asset, true);
 
         vm.expectRevert(AmountLimitPolicy.OnlyPolicyManager.selector);
         vm.prank(address(0xB0));
@@ -117,13 +128,12 @@ contract AmountLimitPolicyTest is Test {
         new AmountLimitPolicy(address(0));
     }
 
-    // 构造测试用的策略输入
-    function _input(bool enabled, uint128 single, uint128 window, uint32 count, uint32 seconds_)
-        private
-        pure
-        returns (PolicyTypes.PolicyInput memory)
-    {
-        return PolicyTypes.PolicyInput(enabled, single, window, count, seconds_);
+    // 设置金额段配置与启用开关
+    function _set(bool enabled, uint128 single, uint128 window, uint32 seconds_) private {
+        policy.setAmountPolicy(
+            account, asset, PolicyTypes.AmountInput({maxSingleAmount: single, maxWindowAmount: window, windowSeconds: seconds_})
+        );
+        policy.setAmountEnabled(account, asset, enabled);
     }
 
     // 构造测试用的风险策略上下文

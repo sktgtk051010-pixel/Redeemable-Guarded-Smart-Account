@@ -96,7 +96,15 @@ contract ERC20InteractionForkTest is ForkFixture {
         // forge-lint: disable-next-line(unsafe-typecast)
         uint128 maxWindowAmount = uint128(amount * 2);
         policyManager.queueLimitPolicyUpdate(
-            address(account), token, PolicyTypes.PolicyInput(true, maxSingleAmount, maxWindowAmount, 2, 1 days)
+            address(account),
+            token,
+            true,
+            PolicyTypes.AmountInput({
+                maxSingleAmount: maxSingleAmount,
+                maxWindowAmount: maxWindowAmount,
+                windowSeconds: uint32(1 days)
+            }),
+            PolicyTypes.FrequencyInput({maxTxCount: 2, windowSeconds: uint32(1 days)})
         );
         vm.warp(block.timestamp + 1 hours + 1);
         policyManager.executeLimitPolicyUpdate(address(account), token);

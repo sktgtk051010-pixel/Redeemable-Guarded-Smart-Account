@@ -20,7 +20,7 @@ contract FrequencyLimitPolicyTest is Test {
 
     // 测试频率窗口计数和重置
     function test_WindowCountAndReset() public {
-        policy.setFrequencyPolicy(account, asset, _input(true, 2, 10));
+        _set(true, 2, 10);
         policy.check(_context());
         policy.check(_context());
         vm.expectRevert(abi.encodeWithSelector(FrequencyLimitPolicy.WindowCountExceeded.selector, asset, 3, 2));
@@ -36,7 +36,7 @@ contract FrequencyLimitPolicyTest is Test {
 
     // 测试修改配置不清空已用次数，上限调小时当前窗口内拒绝新增
     function test_ConfigUpdateKeepsCountAndFailsClosed() public {
-        policy.setFrequencyPolicy(account, asset, _input(true, 3, 1000));
+        _set(true, 3, 1000);
         policy.check(_context());
         policy.check(_context());
         policy.check(_context());
@@ -46,7 +46,7 @@ contract FrequencyLimitPolicyTest is Test {
         assertEq(opened.windowEnd, block.timestamp + 1000);
 
         // 窗口内把次数上限调到 1，窗长也改短
-        policy.setFrequencyPolicy(account, asset, _input(true, 1, 10));
+        policy.setFrequencyPolicy(account, asset, PolicyTypes.FrequencyInput({maxTxCount: 1, windowSeconds: 10}));
         PolicyTypes.FrequencyPolicy memory updated = policy.frequencyPolicy(account, asset);
         assertEq(updated.txCount, 3, "count must be preserved");
         assertEq(updated.windowEnd, block.timestamp + 1000, "window end must not be recomputed");
@@ -55,15 +55,22 @@ contract FrequencyLimitPolicyTest is Test {
         policy.check(_context());
     }
 
+    // 测试只调整频率配置不会改写启用开关
+    function test_ConfigUpdateDoesNotChangeEnabled() public {
+        _set(true, 5, 1000);
+        policy.setFrequencyPolicy(account, asset, PolicyTypes.FrequencyInput({maxTxCount: 2, windowSeconds: 10}));
+        assertTrue(policy.frequencyPolicy(account, asset).enabled, "enabled must not be touched by setFrequencyPolicy");
+    }
+
     // 测试缺失或无效的频率配置均被拒绝
     function test_RevertWhen_MissingOrInvalidConfiguration() public {
         vm.expectRevert(abi.encodeWithSelector(FrequencyLimitPolicy.PolicyMissing.selector, asset));
         policy.check(_context());
 
         vm.expectRevert(bytes("Frequency policy window must be greater than zero"));
-        policy.setFrequencyPolicy(account, asset, _input(true, 1, 0));
+        policy.setFrequencyPolicy(account, asset, PolicyTypes.FrequencyInput({maxTxCount: 1, windowSeconds: 0}));
 
-        policy.setFrequencyPolicy(account, asset, _input(false, 1, 1));
+        _set(false, 1, 1);
         vm.expectRevert(abi.encodeWithSelector(FrequencyLimitPolicy.PolicyMissing.selector, asset));
         policy.check(_context());
     }
@@ -72,7 +79,11 @@ contract FrequencyLimitPolicyTest is Test {
     function test_RevertWhen_UnauthorizedOrZeroAccountInstall() public {
         vm.expectRevert(FrequencyLimitPolicy.OnlyPolicyManager.selector);
         vm.prank(address(0xB0));
-        policy.setFrequencyPolicy(account, asset, _input(true, 1, 1));
+        policy.setFrequencyPolicy(account, asset, PolicyTypes.FrequencyInput({maxTxCount: 1, windowSeconds: 1}));
+
+        vm.expectRevert(FrequencyLimitPolicy.OnlyPolicyManager.selector);
+        vm.prank(address(0xB0));
+        policy.setFrequencyEnabled(account, asset, true);
 
         vm.expectRevert(FrequencyLimitPolicy.OnlyPolicyManager.selector);
         vm.prank(address(0xB0));
@@ -88,9 +99,10 @@ contract FrequencyLimitPolicyTest is Test {
         new FrequencyLimitPolicy(address(0));
     }
 
-    // 构造测试用的策略输入
-    function _input(bool enabled, uint32 count, uint32 seconds_) private pure returns (PolicyTypes.PolicyInput memory) {
-        return PolicyTypes.PolicyInput(enabled, 0, 0, count, seconds_);
+    // 设置频率段配置与启用开关
+    function _set(bool enabled, uint32 count, uint32 seconds_) private {
+        policy.setFrequencyPolicy(account, asset, PolicyTypes.FrequencyInput({maxTxCount: count, windowSeconds: seconds_}));
+        policy.setFrequencyEnabled(account, asset, enabled);
     }
 
     // 构造测试用的风险策略上下文

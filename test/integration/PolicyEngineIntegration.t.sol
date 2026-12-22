@@ -32,7 +32,15 @@ contract PolicyEngineIntegrationTest is AccountFixture {
 
         // 窗口尚未到期时调高上限，同时把窗长从 1 天改成 1 小时
         policyManager.queueLimitPolicyUpdate(
-            address(account), address(0), PolicyTypes.PolicyInput(true, 150 ether, 150 ether, 5, 1 hours)
+            address(account),
+            address(0),
+            true,
+            PolicyTypes.AmountInput({
+                maxSingleAmount: 150 ether,
+                maxWindowAmount: 150 ether,
+                windowSeconds: uint32(1 hours)
+            }),
+            PolicyTypes.FrequencyInput({maxTxCount: 5, windowSeconds: uint32(1 hours)})
         );
         vm.warp(block.timestamp + POLICY_DELAY + 1);
         policyManager.executeLimitPolicyUpdate(address(account), address(0));
@@ -100,8 +108,13 @@ contract PolicyEngineIntegrationTest is AccountFixture {
 
     // 测试后续策略失败时之前的状态变更不会持久化
     function test_FailedLaterPolicyDoesNotPersistEarlierPolicyMutation() public {
-        PolicyTypes.PolicyInput memory input = PolicyTypes.PolicyInput(true, 1 ether, 1 ether, 1, 1 days);
-        policyManager.queueLimitPolicyUpdate(address(account), address(0), input);
+        policyManager.queueLimitPolicyUpdate(
+            address(account),
+            address(0),
+            true,
+            PolicyTypes.AmountInput({maxSingleAmount: 1 ether, maxWindowAmount: 1 ether, windowSeconds: uint32(1 days)}),
+            PolicyTypes.FrequencyInput({maxTxCount: 1, windowSeconds: uint32(1 days)})
+        );
         vm.warp(block.timestamp + POLICY_DELAY + 1);
         policyManager.executeLimitPolicyUpdate(address(account), address(0));
 

@@ -33,7 +33,11 @@ contract InitializePolicies is DeploymentConfig {
         bool started = _startBroadcastIfConfigured();
         PolicyManager policyManagerContract = PolicyManager(policyManager);
         policyManagerContract.queueLimitPolicyUpdate(
-            account, asset, PolicyTypes.PolicyInput(true, maxSingle, maxWindow, maxCount, window)
+            account,
+            asset,
+            true,
+            PolicyTypes.AmountInput({maxSingleAmount: maxSingle, maxWindowAmount: maxWindow, windowSeconds: window}),
+            PolicyTypes.FrequencyInput({maxTxCount: maxCount, windowSeconds: window})
         );
         if (target != address(0)) policyManagerContract.queueDenylistPolicyUpdate(account, target, true);
         effectiveAt = uint64(block.timestamp + policyManagerContract.policyDelay(account));

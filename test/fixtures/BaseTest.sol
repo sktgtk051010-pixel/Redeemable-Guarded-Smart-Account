@@ -61,14 +61,13 @@ abstract contract BaseTest is CanonicalEntryPointFixture {
     function _configurePolicy(GuardedSmartAccount account, address asset, uint128 single, uint128 window, uint32 count)
         internal
     {
-        PolicyTypes.PolicyInput memory input = PolicyTypes.PolicyInput({
-            enabled: true,
-            maxSingleAmount: single,
-            maxWindowAmount: window,
-            maxTxCount: count,
-            windowSeconds: uint32(1 days)
-        });
-        policyManager.queueLimitPolicyUpdate(address(account), asset, input);
+        policyManager.queueLimitPolicyUpdate(
+            address(account),
+            asset,
+            true,
+            PolicyTypes.AmountInput({maxSingleAmount: single, maxWindowAmount: window, windowSeconds: uint32(1 days)}),
+            PolicyTypes.FrequencyInput({maxTxCount: count, windowSeconds: uint32(1 days)})
+        );
         vm.warp(block.timestamp + POLICY_DELAY + 1);
         policyManager.executeLimitPolicyUpdate(address(account), asset);
     }
@@ -82,14 +81,17 @@ abstract contract BaseTest is CanonicalEntryPointFixture {
         uint32 count,
         uint32 windowSeconds
     ) internal {
-        PolicyTypes.PolicyInput memory input = PolicyTypes.PolicyInput({
-            enabled: true,
-            maxSingleAmount: single,
-            maxWindowAmount: window,
-            maxTxCount: count,
-            windowSeconds: windowSeconds
-        });
-        policyManager.queueLimitPolicyUpdate(address(account), asset, input);
+        policyManager.queueLimitPolicyUpdate(
+            address(account),
+            asset,
+            true,
+            PolicyTypes.AmountInput({
+                maxSingleAmount: single,
+                maxWindowAmount: window,
+                windowSeconds: windowSeconds
+            }),
+            PolicyTypes.FrequencyInput({maxTxCount: count, windowSeconds: windowSeconds})
+        );
         vm.warp(block.timestamp + POLICY_DELAY + 1);
         policyManager.executeLimitPolicyUpdate(address(account), asset);
     }

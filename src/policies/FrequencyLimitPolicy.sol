@@ -50,24 +50,35 @@ contract FrequencyLimitPolicy is IRiskPolicy {
     }
 
     /**
-     * @notice 设置账户对应资产的频率限额策略。
+     * @notice 设置账户对应资产的频率限额配置。
      * @param account 智能账户地址
      * @param asset 风控资产地址
-     * @param input 新的限额策略配置输入
-     * @dev 只覆盖配置字段，不修改 windowEnd 和 txCount。
+     * @param input 频率段配置输入
+     * @dev 只覆盖频率段配置字段，不修改 enabled、windowEnd 和 txCount。
+     *      启用开关由独立入口 setFrequencyEnabled 改写，避免调整次数时连带改变资产是否受控。
      *      窗口的到期时刻在开窗时已经固定，次数上限变更立即作用于仍在进行的窗口；
      *      新的 windowSeconds 只影响下一个窗口。需要清空当前窗口时必须显式调用 resetWindow。
      */
-    function setFrequencyPolicy(address account, address asset, PolicyTypes.PolicyInput calldata input)
+    function setFrequencyPolicy(address account, address asset, PolicyTypes.FrequencyInput calldata input)
         external
         onlyPolicyManager
     {
         require(input.windowSeconds != 0, "Frequency policy window must be greater than zero");
 
         PolicyTypes.FrequencyPolicy storage current = _policies[account][asset];
-        current.enabled = input.enabled;
         current.maxTxCount = input.maxTxCount;
         current.windowSeconds = input.windowSeconds;
+    }
+
+    /**
+     * @notice 设置账户对应资产的频率策略启用开关。
+     * @param account 智能账户地址
+     * @param asset 风控资产地址
+     * @param enabled 是否启用频率策略；false 表示该资产的转账在检查阶段直接失败
+     * @dev 该入口不修改任何窗口状态，也不修改次数上限字段。
+     */
+    function setFrequencyEnabled(address account, address asset, bool enabled) external onlyPolicyManager {
+        _policies[account][asset].enabled = enabled;
     }
 
     /**

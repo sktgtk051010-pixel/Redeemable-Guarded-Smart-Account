@@ -65,8 +65,9 @@ contract PolicyManagerTest is AccountFixture {
 
     // 测试策略和黑名单的延迟更新生命周期
     function test_PolicyAndDenylistDelayLifecycle() public {
-        PolicyTypes.PolicyInput memory input = PolicyTypes.PolicyInput(true, 3 ether, 6 ether, 3, 100);
-        policyManager.queueLimitPolicyUpdate(address(account), address(0), input);
+        policyManager.queueLimitPolicyUpdate(
+            address(account), address(0), true, _amountInput(3 ether, 6 ether, 100), _frequencyInput(3, 100)
+        );
         vm.expectRevert(bytes("Policy update delay has not elapsed"));
         policyManager.executeLimitPolicyUpdate(address(account), address(0));
         vm.warp(block.timestamp + POLICY_DELAY);
@@ -79,7 +80,9 @@ contract PolicyManagerTest is AccountFixture {
         vm.expectRevert(bytes("No pending policy update"));
         policyManager.executeLimitPolicyUpdate(address(account), address(0));
 
-        policyManager.queueLimitPolicyUpdate(address(account), address(0), input);
+        policyManager.queueLimitPolicyUpdate(
+            address(account), address(0), true, _amountInput(3 ether, 6 ether, 100), _frequencyInput(3, 100)
+        );
         policyManager.cancelLimitPolicyUpdate(address(account), address(0));
         vm.expectRevert(bytes("No pending policy update"));
         policyManager.cancelLimitPolicyUpdate(address(account), address(0));
@@ -99,17 +102,27 @@ contract PolicyManagerTest is AccountFixture {
 
     // 测试未授权的 PolicyAdmin 和无效配置均被拒绝
     function test_RevertWhen_PolicyAdminOrConfigurationInvalid() public {
-        PolicyTypes.PolicyInput memory invalidWindow = PolicyTypes.PolicyInput(true, 1, 1, 1, 0);
         vm.expectRevert(PolicyManager.OnlyPolicyAdmin.selector);
         vm.prank(owner);
-        policyManager.queueLimitPolicyUpdate(address(account), address(0), invalidWindow);
+        policyManager.queueAmountPolicyUpdate(address(account), address(0), _amountInput(1, 1, 0));
 
-        vm.expectRevert(bytes("Policy window must be greater than zero"));
-        policyManager.queueLimitPolicyUpdate(address(account), address(0), invalidWindow);
+        vm.expectRevert(bytes("Amount policy window must be greater than zero"));
+        policyManager.queueAmountPolicyUpdate(address(account), address(0), _amountInput(1, 1, 0));
 
-        PolicyTypes.PolicyInput memory invalidAmount = PolicyTypes.PolicyInput(true, 2, 1, 1, 1);
-        vm.expectRevert(bytes("Single limit exceeds window limit"));
-        policyManager.queueLimitPolicyUpdate(address(account), address(0), invalidAmount);
+        vm.expectRevert(bytes("Single amount limit exceeds window amount limit"));
+        policyManager.queueAmountPolicyUpdate(address(account), address(0), _amountInput(2, 1, 1));
+
+        vm.expectRevert(bytes("Frequency policy window must be greater than zero"));
+        policyManager.queueFrequencyPolicyUpdate(address(account), address(0), _frequencyInput(1, 0));
+
+        vm.expectRevert(bytes("Amount policy window must be greater than zero"));
+        policyManager.queueLimitPolicyUpdate(address(account), address(0), true, _amountInput(1, 1, 0), _frequencyInput(1, 1));
+
+        vm.expectRevert(bytes("Single amount limit exceeds window amount limit"));
+        policyManager.queueLimitPolicyUpdate(address(account), address(0), true, _amountInput(2, 1, 1), _frequencyInput(1, 1));
+
+        vm.expectRevert(bytes("Frequency policy window must be greater than zero"));
+        policyManager.queueLimitPolicyUpdate(address(account), address(0), true, _amountInput(1, 1, 1), _frequencyInput(1, 0));
 
         vm.expectRevert(abi.encodeWithSelector(CommonErrors.InvalidTarget.selector, address(0)));
         policyManager.queueDenylistPolicyUpdate(address(account), address(0), true);
@@ -146,5 +159,93 @@ contract PolicyManagerTest is AccountFixture {
         vm.expectRevert(abi.encodeWithSelector(CommonErrors.InvalidAccount.selector, address(0)));
         vm.prank(address(hook));
         policyManager.registerAccount(address(0), policyAdmin, POLICY_DELAY);
+    }
+
+    // 测试只更新金额段时不会覆盖频率策略配置
+    function test_AmountOnlyUpdateKeepsFrequencyConfig() public {
+        _configurePolicy(account, address(0), 5 ether, 10 ether, 4);
+
+        policyManager.queueAmountPolicyUpdate(address(account), address(0), _amountInput(6 ether, 12 ether, 200));
+        vm.warp(block.timestamp + POLICY_DELAY + 1);
+        policyManager.executeLimitPolicyUpdate(address(account), address(0));
+
+        (PolicyTypes.AmountPolicy memory amount, PolicyTypes.FrequencyPolicy memory frequency) =
+            policyManager.assetPolicies(address(account), address(0));
+        assertEq(amount.maxSingleAmount, 6 ether);
+        assertEq(amount.maxWindowAmount, 12 ether);
+        assertEq(amount.windowSeconds, 200);
+        assertEq(frequency.maxTxCount, 4, "maxTxCount must be untouched");
+        assertEq(frequency.windowSeconds, uint32(1 days), "frequency window must be untouched");
+        assertTrue(frequency.enabled, "frequency switch must be untouched");
+    }
+
+    // 测试只更新频率段时不会覆盖金额策略配置
+    function test_FrequencyOnlyUpdateKeepsAmountConfig() public {
+        _configurePolicy(account, address(0), 5 ether, 10 ether, 4);
+
+        policyManager.queueFrequencyPolicyUpdate(address(account), address(0), _frequencyInput(9, 300));
+        vm.warp(block.timestamp + POLICY_DELAY + 1);
+        policyManager.executeLimitPolicyUpdate(address(account), address(0));
+
+        (PolicyTypes.AmountPolicy memory amount, PolicyTypes.FrequencyPolicy memory frequency) =
+            policyManager.assetPolicies(address(account), address(0));
+        assertEq(frequency.maxTxCount, 9);
+        assertEq(frequency.windowSeconds, 300);
+        assertEq(amount.maxSingleAmount, 5 ether, "maxSingleAmount must be untouched");
+        assertEq(amount.maxWindowAmount, 10 ether, "maxWindowAmount must be untouched");
+        assertEq(amount.windowSeconds, uint32(1 days), "amount window must be untouched");
+        assertTrue(amount.enabled, "amount switch must be untouched");
+    }
+
+    // 测试单条调参入口不会改写两条策略的启用开关
+    function test_SingleEntryDoesNotChangeEnabled() public {
+        _configurePolicy(account, address(0), 5 ether, 10 ether, 4);
+
+        policyManager.queueAmountPolicyUpdate(address(account), address(0), _amountInput(6 ether, 12 ether, 200));
+        vm.warp(block.timestamp + POLICY_DELAY + 1);
+        policyManager.executeLimitPolicyUpdate(address(account), address(0));
+
+        policyManager.queueFrequencyPolicyUpdate(address(account), address(0), _frequencyInput(9, 300));
+        vm.warp(block.timestamp + POLICY_DELAY + 1);
+        policyManager.executeLimitPolicyUpdate(address(account), address(0));
+
+        (PolicyTypes.AmountPolicy memory amount, PolicyTypes.FrequencyPolicy memory frequency) =
+            policyManager.assetPolicies(address(account), address(0));
+        assertTrue(amount.enabled, "amount switch must be untouched");
+        assertTrue(frequency.enabled, "frequency switch must be untouched");
+    }
+
+    // 测试只有整体配置入口能改写启用开关
+    function test_CombinedEntryWritesEnabledSwitch() public {
+        _configurePolicy(account, address(0), 5 ether, 10 ether, 4);
+
+        policyManager.queueLimitPolicyUpdate(
+            address(account), address(0), false, _amountInput(5 ether, 10 ether, uint32(1 days)), _frequencyInput(4, uint32(1 days))
+        );
+        vm.warp(block.timestamp + POLICY_DELAY + 1);
+        policyManager.executeLimitPolicyUpdate(address(account), address(0));
+
+        (PolicyTypes.AmountPolicy memory amount, PolicyTypes.FrequencyPolicy memory frequency) =
+            policyManager.assetPolicies(address(account), address(0));
+        assertFalse(amount.enabled, "amount switch must be written by the combined entry");
+        assertFalse(frequency.enabled, "frequency switch must be written by the combined entry");
+    }
+
+    // 构造测试用的金额段输入
+    function _amountInput(uint128 single, uint128 window, uint32 seconds_)
+        private
+        pure
+        returns (PolicyTypes.AmountInput memory)
+    {
+        return PolicyTypes.AmountInput({maxSingleAmount: single, maxWindowAmount: window, windowSeconds: seconds_});
+    }
+
+    // 构造测试用的频率段输入
+    function _frequencyInput(uint32 count, uint32 seconds_)
+        private
+        pure
+        returns (PolicyTypes.FrequencyInput memory)
+    {
+        return PolicyTypes.FrequencyInput({maxTxCount: count, windowSeconds: seconds_});
     }
 }

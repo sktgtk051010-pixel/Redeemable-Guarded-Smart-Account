@@ -33,10 +33,16 @@ contract PolicyManager is IPolicyManager, RiskEvents {
         bool initialized;
     }
 
-    /// @notice 尚未执行的资产策略更新；到达 effectiveAt 后仍需显式执行才会生效。
+    /// @notice 尚未执行的资产策略更新；按本次声明的策略段分别记录，到达 effectiveAt 后仍需显式执行才会生效。
+    /// @dev writeAmount / writeFrequency / writeEnabled 决定生效时改写哪些段；未声明的段完全不被触碰。
     struct PendingPolicy {
         bool exists;
-        PolicyTypes.PolicyInput input;
+        bool writeAmount;
+        bool writeFrequency;
+        bool writeEnabled;
+        bool enabled;
+        PolicyTypes.AmountInput amount;
+        PolicyTypes.FrequencyInput frequency;
         uint64 effectiveAt;
     }
 
@@ -215,29 +221,100 @@ contract PolicyManager is IPolicyManager, RiskEvents {
     }
 
     /**
-     * @notice 为账户排队一项延迟生效的金额和频率限额策略更新。
+     * @notice 为账户排队一项延迟生效的金额限额配置更新。
+     * @dev 只写入金额段；频率策略配置和两条策略的启用开关都不会被修改。
      * @param account 智能账户地址
      * @param asset 风控资产地址
-     * @param input 新的限额策略配置输入
+     * @param input 金额段配置输入
      */
-    function queueLimitPolicyUpdate(address account, address asset, PolicyTypes.PolicyInput calldata input)
+    function queueAmountPolicyUpdate(address account, address asset, PolicyTypes.AmountInput calldata input)
         external
         override
         onlyPolicyAdmin(account)
     {
-        require(input.windowSeconds != 0, "Policy window must be greater than zero");
-        require(
-            input.maxWindowAmount == 0 || input.maxSingleAmount <= input.maxWindowAmount,
-            "Single limit exceeds window limit"
-        );
+        _validateAmountInput(input);
 
         uint64 effectiveAt = _effectiveAt(_accounts[account].policyDelay);
-        _pendingPolicies[account][asset] = PendingPolicy({exists: true, input: input, effectiveAt: effectiveAt});
-        emit PolicyUpdateQueued(account, asset, effectiveAt, input);
+        _pendingPolicies[account][asset] = PendingPolicy({
+            exists: true,
+            writeAmount: true,
+            writeFrequency: false,
+            writeEnabled: false,
+            enabled: false,
+            amount: input,
+            frequency: PolicyTypes.FrequencyInput({maxTxCount: 0, windowSeconds: 0}),
+            effectiveAt: effectiveAt
+        });
+        emit PolicyUpdateQueued(
+            account, asset, effectiveAt, true, false, false, false, input, PolicyTypes.FrequencyInput(0, 0)
+        );
     }
 
     /**
-     * @notice 执行已经到达生效时间的金额和频率限额策略更新。
+     * @notice 为账户排队一项延迟生效的频率限额配置更新。
+     * @dev 只写入频率段；金额策略配置和两条策略的启用开关都不会被修改。
+     * @param account 智能账户地址
+     * @param asset 风控资产地址
+     * @param input 频率段配置输入
+     */
+    function queueFrequencyPolicyUpdate(address account, address asset, PolicyTypes.FrequencyInput calldata input)
+        external
+        override
+        onlyPolicyAdmin(account)
+    {
+        _validateFrequencyInput(input);
+
+        uint64 effectiveAt = _effectiveAt(_accounts[account].policyDelay);
+        _pendingPolicies[account][asset] = PendingPolicy({
+            exists: true,
+            writeAmount: false,
+            writeFrequency: true,
+            writeEnabled: false,
+            enabled: false,
+            amount: PolicyTypes.AmountInput({maxSingleAmount: 0, maxWindowAmount: 0, windowSeconds: 0}),
+            frequency: input,
+            effectiveAt: effectiveAt
+        });
+        emit PolicyUpdateQueued(
+            account, asset, effectiveAt, false, true, false, false, PolicyTypes.AmountInput(0, 0, 0), input
+        );
+    }
+
+    /**
+     * @notice 为账户排队一项延迟生效的完整限额配置更新（金额段 + 频率段 + 启用开关）。
+     * @dev 该入口是唯一能改写两条策略 enabled 的路径；只调整额度时请使用金额或频率专用入口。
+     * @param account 智能账户地址
+     * @param asset 风控资产地址
+     * @param enabled 是否启用该资产的金额和频率策略；false 表示该资产不再通过风控检查
+     * @param amount 金额段配置输入
+     * @param frequency 频率段配置输入
+     */
+    function queueLimitPolicyUpdate(
+        address account,
+        address asset,
+        bool enabled,
+        PolicyTypes.AmountInput calldata amount,
+        PolicyTypes.FrequencyInput calldata frequency
+    ) external override onlyPolicyAdmin(account) {
+        _validateAmountInput(amount);
+        _validateFrequencyInput(frequency);
+
+        uint64 effectiveAt = _effectiveAt(_accounts[account].policyDelay);
+        _pendingPolicies[account][asset] = PendingPolicy({
+            exists: true,
+            writeAmount: true,
+            writeFrequency: true,
+            writeEnabled: true,
+            enabled: enabled,
+            amount: amount,
+            frequency: frequency,
+            effectiveAt: effectiveAt
+        });
+        emit PolicyUpdateQueued(account, asset, effectiveAt, true, true, true, enabled, amount, frequency);
+    }
+
+    /**
+     * @notice 执行已经到达生效时间的限额配置更新，按排队时声明的策略段分别写入。
      * @param account 智能账户地址
      * @param asset 风控资产地址
      */
@@ -248,14 +325,32 @@ contract PolicyManager is IPolicyManager, RiskEvents {
         // forge-lint: disable-next-line(block-timestamp)
         require(block.timestamp >= pending.effectiveAt, "Policy update delay has not elapsed");
 
-        IAmountLimitPolicy(_amountLimitPolicy).setAmountPolicy(account, asset, pending.input);
-        IFrequencyLimitPolicy(_frequencyLimitPolicy).setFrequencyPolicy(account, asset, pending.input);
+        if (pending.writeAmount) {
+            IAmountLimitPolicy(_amountLimitPolicy).setAmountPolicy(account, asset, pending.amount);
+        }
+        if (pending.writeFrequency) {
+            IFrequencyLimitPolicy(_frequencyLimitPolicy).setFrequencyPolicy(account, asset, pending.frequency);
+        }
+        if (pending.writeEnabled) {
+            IAmountLimitPolicy(_amountLimitPolicy).setAmountEnabled(account, asset, pending.enabled);
+            IFrequencyLimitPolicy(_frequencyLimitPolicy).setFrequencyEnabled(account, asset, pending.enabled);
+        }
+
         delete _pendingPolicies[account][asset];
-        emit PolicyUpdated(account, asset, pending.input);
+        emit PolicyUpdated(
+            account,
+            asset,
+            pending.writeAmount,
+            pending.writeFrequency,
+            pending.writeEnabled,
+            pending.enabled,
+            pending.amount,
+            pending.frequency
+        );
     }
 
     /**
-     * @notice 取消账户尚未生效的金额和频率限额策略更新。
+     * @notice 取消账户尚未生效的金额和频率限额配置更新。
      * @param account 智能账户地址
      * @param asset 风控资产地址
      */
@@ -348,6 +443,26 @@ contract PolicyManager is IPolicyManager, RiskEvents {
      */
     function denylisted(address account, address target) external view returns (bool) {
         return IDenylistPolicy(_denylistPolicy).denylisted(account, target);
+    }
+
+    /**
+     * @notice 校验金额段配置输入。
+     * @param input 金额段配置输入
+     */
+    function _validateAmountInput(PolicyTypes.AmountInput calldata input) private pure {
+        require(input.windowSeconds != 0, "Amount policy window must be greater than zero");
+        require(
+            input.maxWindowAmount == 0 || input.maxSingleAmount <= input.maxWindowAmount,
+            "Single amount limit exceeds window amount limit"
+        );
+    }
+
+    /**
+     * @notice 校验频率段配置输入。
+     * @param input 频率段配置输入
+     */
+    function _validateFrequencyInput(PolicyTypes.FrequencyInput calldata input) private pure {
+        require(input.windowSeconds != 0, "Frequency policy window must be greater than zero");
     }
 
     /**

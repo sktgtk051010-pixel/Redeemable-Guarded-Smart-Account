@@ -97,22 +97,52 @@ interface RiskEvents {
 
     /**
      * @notice 资产策略更新请求进入等待队列时触发，尚不表示策略已经生效
+     * @dev writeAmount / writeFrequency / writeEnabled 声明本次排队实际写入的策略段；
+     *      未声明的段在生效时完全不被触碰，因此调整一条规则不会覆盖另一条规则的配置。
      * @param account 对应的智能账户地址
      * @param asset 被配置策略的资产地址，address(0) 表示原生 ETH
      * @param effectiveAt 本次策略更新可执行的时间戳
-     * @param input 排队中的策略配置
+     * @param writeAmount 本次是否写入金额段
+     * @param writeFrequency 本次是否写入频率段
+     * @param writeEnabled 本次是否改写两条策略的启用开关
+     * @param enabled 仅在 writeEnabled 为 true 时有效；false 表示该资产不再通过风控检查
+     * @param amount 金额段配置，仅在 writeAmount 为 true 时有效
+     * @param frequency 频率段配置，仅在 writeFrequency 为 true 时有效
      */
     event PolicyUpdateQueued(
-        address indexed account, address indexed asset, uint64 effectiveAt, PolicyTypes.PolicyInput input
+        address indexed account,
+        address indexed asset,
+        uint64 effectiveAt,
+        bool writeAmount,
+        bool writeFrequency,
+        bool writeEnabled,
+        bool enabled,
+        PolicyTypes.AmountInput amount,
+        PolicyTypes.FrequencyInput frequency
     );
 
     /**
      * @notice 资产策略更新执行并正式生效时触发
+     * @dev 字段含义与 PolicyUpdateQueued 一致，用于区分本次实际改写了哪些策略段。
      * @param account 对应的智能账户地址
      * @param asset 已更新策略的资产地址，address(0) 表示原生 ETH
-     * @param input 已生效的策略配置
+     * @param writeAmount 本次是否写入金额段
+     * @param writeFrequency 本次是否写入频率段
+     * @param writeEnabled 本次是否改写两条策略的启用开关
+     * @param enabled 仅在 writeEnabled 为 true 时有效；false 表示该资产不再通过风控检查
+     * @param amount 金额段配置，仅在 writeAmount 为 true 时有效
+     * @param frequency 频率段配置，仅在 writeFrequency 为 true 时有效
      */
-    event PolicyUpdated(address indexed account, address indexed asset, PolicyTypes.PolicyInput input);
+    event PolicyUpdated(
+        address indexed account,
+        address indexed asset,
+        bool writeAmount,
+        bool writeFrequency,
+        bool writeEnabled,
+        bool enabled,
+        PolicyTypes.AmountInput amount,
+        PolicyTypes.FrequencyInput frequency
+    );
 
     /**
      * @notice 尚未执行的资产策略更新请求被取消时触发

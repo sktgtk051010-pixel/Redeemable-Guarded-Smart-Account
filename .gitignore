@@ -20,3 +20,12 @@ docs/
 .env
 .env.*
 !.env.example
+
+# 覆盖率与 Gas 产物（生成物，不入库）
+/lcov.info
+/coverage-summary.txt
+
+# Gas 基线当前阶段不入库：绝对数值与平台/forge 构建绑定，跨环境不可复现。
+# CI 每次运行会生成并上传 artifact（见 .github/workflows/test.yml）。
+# 【恢复基线入库时必须删除下面这一行】并提交 .gas-snapshot，同时把 CI 的生成步骤改回 --check 比对。
+/.gas-snapshot

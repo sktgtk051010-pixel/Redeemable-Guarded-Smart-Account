@@ -51,15 +51,16 @@ contract AmountLimitPolicy is IRiskPolicy {
     }
 
     /**
-     * @notice 设置账户对应资产的金额限额策略。
+     * @notice 设置账户对应资产的金额限额配置。
      * @param account 智能账户地址
      * @param asset 风控资产地址
-     * @param input 新的限额策略配置输入
-     * @dev 只覆盖配置字段，不修改 windowEnd 和 spentInWindow。
+     * @param input 金额段配置输入
+     * @dev 只覆盖金额段配置字段，不修改 enabled、windowEnd 和 spentInWindow。
+     *      启用开关由独立入口 setAmountEnabled 改写，避免调整额度时连带改变资产是否受控。
      *      窗口的到期时刻在开窗时已经固定，限额变更立即作用于仍在进行的窗口；
      *      新的 windowSeconds 只影响下一个窗口。需要清空当前窗口时必须显式调用 resetWindow。
      */
-    function setAmountPolicy(address account, address asset, PolicyTypes.PolicyInput calldata input)
+    function setAmountPolicy(address account, address asset, PolicyTypes.AmountInput calldata input)
         external
         onlyPolicyManager
     {
@@ -70,10 +71,20 @@ contract AmountLimitPolicy is IRiskPolicy {
         );
 
         PolicyTypes.AmountPolicy storage current = _policies[account][asset];
-        current.enabled = input.enabled;
         current.maxSingleAmount = input.maxSingleAmount;
         current.maxWindowAmount = input.maxWindowAmount;
         current.windowSeconds = input.windowSeconds;
+    }
+
+    /**
+     * @notice 设置账户对应资产的金额策略启用开关。
+     * @param account 智能账户地址
+     * @param asset 风控资产地址
+     * @param enabled 是否启用金额策略；false 表示该资产的转账在检查阶段直接失败
+     * @dev 该入口不修改任何窗口状态，也不修改额度字段。
+     */
+    function setAmountEnabled(address account, address asset, bool enabled) external onlyPolicyManager {
+        _policies[account][asset].enabled = enabled;
     }
 
     /**

@@ -61,22 +61,48 @@ interface IPolicyManager {
         external;
 
     /**
-     * @notice 为账户排队一项延迟生效的金额和频率限额策略更新。
+     * @notice 为账户排队一项延迟生效的金额限额配置更新（只写金额段）。
      * @param account 智能账户地址
      * @param asset 风控资产地址
-     * @param input 新的限额策略配置输入
+     * @param input 金额段配置输入
      */
-    function queueLimitPolicyUpdate(address account, address asset, PolicyTypes.PolicyInput calldata input) external;
+    function queueAmountPolicyUpdate(address account, address asset, PolicyTypes.AmountInput calldata input) external;
 
     /**
-     * @notice 执行已经到达生效时间的金额和频率限额策略更新。
+     * @notice 为账户排队一项延迟生效的频率限额配置更新（只写频率段）。
+     * @param account 智能账户地址
+     * @param asset 风控资产地址
+     * @param input 频率段配置输入
+     */
+    function queueFrequencyPolicyUpdate(address account, address asset, PolicyTypes.FrequencyInput calldata input)
+        external;
+
+    /**
+     * @notice 为账户排队一项延迟生效的完整限额配置更新（金额段 + 频率段 + 启用开关）。
+     * @dev 这是唯一能改写两条策略 enabled 的入口；只调整额度时应使用金额或频率专用入口。
+     * @param account 智能账户地址
+     * @param asset 风控资产地址
+     * @param enabled 是否启用该资产的金额和频率策略
+     * @param amount 金额段配置输入
+     * @param frequency 频率段配置输入
+     */
+    function queueLimitPolicyUpdate(
+        address account,
+        address asset,
+        bool enabled,
+        PolicyTypes.AmountInput calldata amount,
+        PolicyTypes.FrequencyInput calldata frequency
+    ) external;
+
+    /**
+     * @notice 执行已经到达生效时间的限额配置更新，按排队时声明的策略段分别写入。
      * @param account 智能账户地址
      * @param asset 风控资产地址
      */
     function executeLimitPolicyUpdate(address account, address asset) external;
 
     /**
-     * @notice 取消账户尚未生效的金额和频率限额策略更新。
+     * @notice 取消账户尚未生效的限额配置更新。
      * @param account 智能账户地址
      * @param asset 风控资产地址
      */

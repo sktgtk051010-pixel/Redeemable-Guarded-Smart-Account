@@ -31,8 +31,13 @@ contract AccountHandler {
     // 提供测试用的辅助接口或模拟调用
     function configure() external {
         if (configured) return;
-        PolicyTypes.PolicyInput memory input = PolicyTypes.PolicyInput(true, 2 ether, 5 ether, 5, 1 days);
-        policyManager.queueLimitPolicyUpdate(address(account), address(0), input);
+        policyManager.queueLimitPolicyUpdate(
+            address(account),
+            address(0),
+            true,
+            PolicyTypes.AmountInput({maxSingleAmount: 2 ether, maxWindowAmount: 5 ether, windowSeconds: uint32(1 days)}),
+            PolicyTypes.FrequencyInput({maxTxCount: 5, windowSeconds: uint32(1 days)})
+        );
         VM.warp(block.timestamp + 1 hours + 1);
         policyManager.executeLimitPolicyUpdate(address(account), address(0));
         configured = true;

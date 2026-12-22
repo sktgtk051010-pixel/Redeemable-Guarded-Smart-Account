@@ -27,18 +27,27 @@ library PolicyTypes {
     }
 
     /**
-     * @notice PolicyManager 接收的单个账户、单个资产的策略配置输入
-     * @dev 该结构体用于提交配置；窗口起始时间和累计使用量由策略合约在生效后维护
-     * @param enabled 是否启用该资产的金额和频率策略
+     * @notice 金额策略的配置输入
+     * @dev 只描述金额段字段，提交后仅写入金额策略；窗口到期时刻和累计金额由策略合约维护。
+     *      该结构体不含 enabled：是否启用由 PolicyManager 的整体配置入口单独提交，避免调整额度时改写开关。
      * @param maxSingleAmount 单笔交易允许的最大金额，单位为对应资产的最小单位
      * @param maxWindowAmount 一个时间窗口内允许的最大累计金额，单位为对应资产的最小单位
-     * @param maxTxCount 一个时间窗口内允许的最大交易次数
-     * @param windowSeconds 固定统计窗口的长度，单位为秒
+     * @param windowSeconds 下一个金额窗口使用的长度，单位为秒；当前窗口长度在开窗时已固定
      */
-    struct PolicyInput {
-        bool enabled;
+    struct AmountInput {
         uint128 maxSingleAmount;
         uint128 maxWindowAmount;
+        uint32 windowSeconds;
+    }
+
+    /**
+     * @notice 频率策略的配置输入
+     * @dev 只描述频率段字段，提交后仅写入频率策略；窗口到期时刻和交易次数由策略合约维护。
+     *      该结构体不含 enabled：是否启用由 PolicyManager 的整体配置入口单独提交，避免调整次数时改写开关。
+     * @param maxTxCount 一个时间窗口内允许的最大交易次数
+     * @param windowSeconds 下一个频率窗口使用的长度，单位为秒；当前窗口长度在开窗时已固定
+     */
+    struct FrequencyInput {
         uint32 maxTxCount;
         uint32 windowSeconds;
     }

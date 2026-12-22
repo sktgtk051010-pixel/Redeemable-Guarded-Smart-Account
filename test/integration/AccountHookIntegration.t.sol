@@ -54,7 +54,11 @@ contract AccountHookIntegrationTest is AccountFixture {
         account.execute(SINGLE_MODE, _singleNative(address(target), 1));
 
         policyManager.queueLimitPolicyUpdate(
-            address(account), address(0), PolicyTypes.PolicyInput(true, 1 ether, 2 ether, 2, 1 days)
+            address(account),
+            address(0),
+            true,
+            PolicyTypes.AmountInput({maxSingleAmount: 1 ether, maxWindowAmount: 2 ether, windowSeconds: uint32(1 days)}),
+            PolicyTypes.FrequencyInput({maxTxCount: 2, windowSeconds: uint32(1 days)})
         );
         assertEq(policyManager.policyAdmin(address(account)), policyAdmin);
     }

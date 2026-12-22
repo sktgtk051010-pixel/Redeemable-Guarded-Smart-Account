@@ -341,14 +341,14 @@ forge script script/deploy/DeployAll.s.sol:DeployAll --rpc-url sepolia -vvvv
 | `src/hooks/RiskControlHook.sol` | 95.95% (71/74) | 97.00% (97/100) | 70.83% (17/24) | 100.00% (12/12) |
 | `src/libraries/EntryPointConfig.sol` | 100.00% (3/3) | 100.00% (4/4) | 100.00% (1/1) | 100.00% (1/1) |
 | `src/libraries/ExecutionDecoder.sol` | 98.00% (98/100) | 96.97% (128/132) | 77.78% (14/18) | 100.00% (19/19) |
-| `src/policies/AmountLimitPolicy.sol` | 100.00% (39/39) | 97.22% (35/36) | 81.25% (13/16) | 100.00% (8/8) |
+| `src/policies/AmountLimitPolicy.sol` | 100.00% (40/40) | 100.00% (36/36) | 87.50% (14/16) | 100.00% (9/9) |
 | `src/policies/DenylistPolicy.sol` | 100.00% (19/19) | 94.12% (16/17) | 87.50% (7/8) | 100.00% (7/7) |
-| `src/policies/FrequencyLimitPolicy.sol` | 100.00% (35/35) | 100.00% (32/32) | 84.62% (11/13) | 100.00% (8/8) |
-| `src/policies/PolicyManager.sol` | 98.96% (95/96) | 94.74% (90/95) | 81.82% (27/33) | 100.00% (22/22) |
+| `src/policies/FrequencyLimitPolicy.sol` | 100.00% (36/36) | 100.00% (32/32) | 84.62% (11/13) | 100.00% (9/9) |
+| `src/policies/PolicyManager.sol` | 99.15% (117/118) | 95.50% (106/111) | 84.62% (33/39) | 100.00% (27/27) |
 | `src/redemption/RedemptionManager.sol` | 100.00% (42/42) | 94.44% (34/36) | 87.50% (14/16) | 100.00% (11/11) |
 | `src/redemption/RedemptionTimelock.sol` | 100.00% (7/7) | 100.00% (9/9) | 100.00% (2/2) | 100.00% (2/2) |
 | `src/validators/OwnerValidator.sol` | 95.12% (39/41) | 98.08% (51/52) | 92.31% (12/13) | 100.00% (9/9) |
-| **`src/` 主源码合计（按覆盖数量加权）** | **97.92% (658/672)** | **95.19% (732/769)** | **75.98% (155/204)** | **100.00% (146/146)** |
+| **`src/` 主源码合计（按覆盖数量加权）** | **97.99% (682/696)** | **95.41% (749/785)** | **77.14% (162/210)** | **100.00% (153/153)** |
 
 上表的逐合约数据来自 `forge coverage` 的 `src/` 行；最下面的 `src/` 合计不是各行百分比的平均值，而是将所有主源码合约的“已覆盖数量”和“总数量”分别相加后计算。完整 `forge coverage` 汇总还会把 `script/`、`test/fixtures/`、`test/handlers/` 和 `test/mocks/` 纳入报告分母，这些文件不是发布的主合约，且很多脚本不会在普通测试中执行，因此会拉低全仓库数字。正式发布记录应同时保留完整原始输出，但以本表的 `src/` 主源码口径作为主合约覆盖率指标。
 

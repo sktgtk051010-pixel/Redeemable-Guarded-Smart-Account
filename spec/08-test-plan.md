@@ -78,6 +78,8 @@ Date:
 | T-26 | 测试网 | Manifest、部署脚本和网络配置 | DeployAll dry-run、配置校验和验收记录 | chain id、EntryPoint、模块绑定和策略绑定符合交付配置 | A-05 | P1 | Sepolia dry-run 已验证；真实广播属于网络运维步骤 |
 | T-27 | 构造器/部署配置 | 零地址、EOA、普通合约、canonical EntryPoint | 部署 Account、Factory，并运行部署/Fork 配置校验 | 只有 canonical v0.7 地址且存在链上代码时成功 | INV-16 | P0 | 本地和 Mainnet Fork 均已验证 |
 | T-28 | 配置/窗口状态 | 窗口内已用 90、上限 100 | 调高上限到 150 并把窗长改成 1 小时；调低上限到 50；显式 `resetWindow` | 可用额度 = 新上限 − 已用值（60，而非 150）；窗长变更不移动当前窗口终点；已用值超新上限时 fail-closed；`resetWindow` 清零计数并发出 `WindowReset` | INV-03/10 | P0 | 已验证 |
+| T-29 | 配置段隔离 | 已配置金额上限 5、窗口上限 10、次数 4 | 只走 `queueAmountPolicyUpdate` 改金额；只走 `queueFrequencyPolicyUpdate` 改次数；两条专用入口均不传 `enabled` | 未声明段完全不变（金额改动后次数仍为 4、频率窗长不变，反之亦然）；专用入口执行后两条策略 `enabled` 保持原值；只有 `queueLimitPolicyUpdate` 能改写 `enabled` | INV-10 | P0 | 已验证 |
+| T-30 | 待生效唯一性 | 同一 account+asset 已有一条 pending 配置 | 再次用三个任意入口排队；先 `cancelLimitPolicyUpdate` 后再排队 | 重复排队 revert `PolicyUpdatePending`；取消后可正常排队且只有最后一条生效 | INV-10 | P1 | 已验证 |
 
 ## 6. 单元测试细分
 
@@ -93,7 +95,7 @@ Date:
 - `AccountInitialization`: initializer caller、重复初始化、零地址/零延时、Validator/Hook module type、`validatorData` Owner 一致性和回调失败回滚。
 - `EntryPointBinding`: Account/Factory 拒绝零地址、EOA、非 canonical 合约；测试替身只能放置到项目锁定的 canonical 地址，不能放宽生产构造器校验。
 - `OwnerValidator`: 65 字节签名、`v/r/s` 边界、错误账户、错误 digest、共享 Validator 的账户隔离、无效签名返回 `SIG_VALIDATION_FAILED`，以及 Account 对 `validationData` 的原样透传；补充非零 packed validationData（含 validAfter/validUntil）的 Account/EntryPoint 集成边界。不在 Validator 中测试 nonce 写入，因为 nonce 由 EntryPoint 管理。
-- `PolicyManagerConfig`: `PolicyInput` 的零额度语义、`windowSeconds` 非零、单笔上限不大于窗口上限、pending 生效时间、取消和重复执行、窗口中途调参不清空计数、`resetWindow` 不受 `policyDelay` 约束并发出 `WindowReset`。
+- `PolicyManagerConfig`: `AmountInput` / `FrequencyInput` 的零额度语义、`windowSeconds` 非零、单笔上限不大于窗口上限、pending 生效时间、取消和重复执行、配置段隔离（调整一条策略不覆盖另一条）、专用入口不改写 `enabled`、待生效配置不可被二次排队覆盖、窗口中途调参不清空计数、`resetWindow` 不受 `policyDelay` 约束并发出 `WindowReset`。
 - `DenylistPolicy`: 目标地址与资产地址分别 denylist，queue/execute/cancel 全部走 delay，未配置账户和非 PolicyAdmin 失败。
 - `RiskControlHookContext`: `preCheck` 返回的完整 account/caller/value/mode/executionCalldata/contextHash/bypassed 编码、`postCheck` 的 account 约束和 contextHash 重算，以及篡改上下文失败。
 - `RedemptionState`: `Active -> RedemptionPending -> Redeemable -> Redeemed`、Pending 取消、边界时间、公开 mature、Owner-only complete，以及 Redeemed 后 Hook 旁路但不卸载。

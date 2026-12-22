@@ -181,3 +181,13 @@
 - **限制**：收紧到低于已用值时，当前窗口内该资产 fail-closed（`WindowAlreadyExceeded` / `WindowCountAlreadyExceeded`），需要等窗口滚动或显式 `resetWindow`；`resetWindow` 不受 `policyDelay` 约束，属于 PolicyAdmin 的即时权限，必须纳入监控。
 - **安全影响**：窗口额度不再能被配置更新重复发放；残余风险转为“PolicyAdmin 可显式调用 `resetWindow` 提前发放额度”，该动作有事件可审计，属于治理信任边界。
 - **重新评估**：若要根治“调参时机影响额度”，需要换成按时间衰减的额度模型（token bucket / 滑动窗口），代价是存储与 gas 上升，并与 ADR-005 的固定窗口结论冲突，应作为版本级模型升级单独立项。
+
+## ADR-019：限额配置按策略段拆分入口，待生效配置不接受二次排队
+
+- **背景**：`queueLimitPolicyUpdate` / `executeLimitPolicyUpdate` 曾用同一个 `PolicyInput` 同时写入金额策略和频率策略，因此“只改金额”必然把 `maxTxCount`、`enabled`、频率 `windowSeconds` 一并按输入覆盖；调用方漏填 `maxTxCount` 即写 0，直接让该资产全部转账被拒（`WindowCountExceeded`），属于运维误操作即可触发的可用性缺陷。同时 pending 槽位无 `exists` 检查，第二次排队会静默替换已经公开可见的待生效配置。
+- **备选**：A. 保持单结构体，只加“未声明字段不写入”的掩码；B. 拆成按段的输入结构 + 分段入口，`enabled` 只由整体入口改写；C. 拆结构体但每个入口都带自己的 `enabled`。
+- **采用**：B。`AmountInput` / `FrequencyInput` 各自不含 `enabled`；`queueAmountPolicyUpdate`、`queueFrequencyPolicyUpdate` 只声明各自段，`queueLimitPolicyUpdate(account, asset, bool enabled, AmountInput, FrequencyInput)` 是唯一的整体配置入口；`PendingPolicy` 记录 `writeAmount` / `writeFrequency` / `writeEnabled`，`execute` 只写已声明的段。三个 queue 入口在已有 pending 时 revert `PolicyUpdatePending`。
+- **理由**：A 只是把“漏填即清零”换成“漏设掩码即不写”，API 仍然误导；C 会让两条策略的开关各自可写，很容易配出“金额开、频率关”的矛盾状态，而这个状态的表现就是该资产被 `PolicyMissing` 拒绝、极难排查。B 让“改额度”与“开关风控”成为两种决策、两个入口，误伤在类型层面不可能发生。
+- **限制**：接口从 1 个 queue 入口变成 3 个，事件参数携带段标记；需要整体暂停某资产时必须走整体入口并同时给出两个结构体。`enabled == false` 表示该资产不再通过风控检查（不是跳过限额），必须在文档和用户指南中显式说明。待生效唯一性要求运维在替换配置前先 `cancelLimitPolicyUpdate`，多一步但避免静默替换。
+- **安全影响**：消除了“调整一条规则导致另一条规则归零”的拒绝服务面，也消除了“收紧配置在延迟窗口内被更宽松配置悄悄替换”的治理面。残余风险转为 PolicyAdmin 自身的权限信任边界（见 ADR-017）。
+- **重新评估**：若将来支持按策略段独立延迟或按策略段审计视图，可在此基础上为每个段引入独立 pending 槽位；但必须保持“段之间不互相写入”这一不变式。

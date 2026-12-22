@@ -169,9 +169,9 @@ sequenceDiagram
 
 ## 8. 风控规则配置流程
 
-1. `PolicyAdmin` 读取当前限额策略并提交 `queueLimitPolicyUpdate(account, asset, input)`。
-2. PolicyManager 保存 pending policy 和 `effectiveAt = block.timestamp + policyDelay`；旧策略继续生效。
-3. 等待期结束后，`executeLimitPolicyUpdate` 使新的金额和频率限额策略生效并发出事件。该步骤只覆盖 `enabled`、单笔/窗口上限、`maxTxCount` 和 `windowSeconds`，**不清空 `spentInWindow` / `txCount`，也不移动当前窗口的 `windowEnd`**：新限额立即作用于仍在进行的窗口，`windowSeconds` 的新值从下一个窗口起生效。
+1. `PolicyAdmin` 读取当前限额策略，按本次要改的范围选择入口：`queueAmountPolicyUpdate`（只改金额段）、`queueFrequencyPolicyUpdate`（只改频率段），或 `queueLimitPolicyUpdate`（金额段 + 频率段 + 启用开关的整体配置）。
+2. PolicyManager 保存 pending policy 和 `effectiveAt = block.timestamp + policyDelay`，并记录本次声明的写入段（`writeAmount` / `writeFrequency` / `writeEnabled`）；旧策略继续生效。已有待生效配置时再次排队会 revert `PolicyUpdatePending`，必须先取消。
+3. 等待期结束后，`executeLimitPolicyUpdate` 只对已声明的段调用对应 setter 并发出事件。该步骤只覆盖配置字段，**不清空 `spentInWindow` / `txCount`，也不移动当前窗口的 `windowEnd`**：新限额立即作用于仍在进行的窗口，`windowSeconds` 的新值从下一个窗口起生效。未声明的段完全不被读取或改写，因此调整金额不会覆盖频率配置，也不会改写两条策略的 `enabled`。
 4. 错误或不再需要的 pending 更新可由 PolicyAdmin 取消；取消不改变当前生效策略。
 5. 需要清空当前窗口（重开账本）时，PolicyAdmin 显式调用 `resetWindow(account, asset)`；该入口不受 `policyDelay` 约束，发出 `WindowReset(account, asset, resetAt)`，是唯一能把窗口累计值归零的配置路径。
 6. `Redeemed` 后 RiskControlHook 逻辑旁路；策略配置接口仍可查询/更新，但不再产生受保护资产约束，配置变更不能被表述为继续提供风控。

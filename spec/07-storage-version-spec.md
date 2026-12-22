@@ -34,7 +34,7 @@
 | Redemption | redemptionDelay | redemptionState、redeemAfter | Account 内部状态机推进 |
 | RiskControlHook | account → PolicyManager 绑定 | hookData context | Account `onInstall` 写入；pre/post check 只读绑定 |
 | PolicyManager | 策略地址、policyAdmin、policyDelay、active account registry | pending policy/denylist 与 effectiveAt | PolicyAdmin 排队/到期执行/取消；Hook 检查入口触发策略状态写入 |
-| Amount/Frequency Policy | active `PolicyInput` 字段（含 `windowSeconds`） | windowEnd、spentInWindow/txCount | PolicyManager 到期配置只改配置字段；开窗与 `resetWindow` 改写窗口状态；Hook 链路顺序更新 |
+| Amount/Frequency Policy | active `AmountInput` / `FrequencyInput` 字段（含 `windowSeconds`）与 `enabled`（仅整体入口可写） | windowEnd、spentInWindow/txCount | PolicyManager 到期配置只改本次声明的策略段；开窗与 `resetWindow` 改写窗口状态；待生效队列按段标记、禁止二次排队覆盖；Hook 链路顺序更新 |
 | DenylistPolicy | 账户/目标 denylist | 无计数 | PolicyManager 到期配置 |
 | OwnerValidator | `owners[account]` | 无运行时计数 | Account `onInstall/onUninstall` 写入/删除 |
 

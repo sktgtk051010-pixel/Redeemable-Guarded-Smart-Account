@@ -127,7 +127,7 @@ function isGovernanceCall(address account, bytes calldata callData) external pur
 
 **固定窗口**：AmountPolicy 为每个 `account + asset` 保存 `windowEnd`（当前窗口的到期时刻）和 `spentInWindow`；FrequencyPolicy 为每个 `account + asset` 保存独立的 `windowEnd` 和 `txCount`。`windowEnd == 0` 表示尚未开窗：下一笔检查按当次 `windowSeconds` 写入 `windowEnd = block.timestamp + windowSeconds` 并开始累计。当 `block.timestamp >= windowEnd` 时，下一笔交易以同样方式重新开窗并清零对应累计值。不使用滑动窗口，剩余额度不结转到下一个窗口。`windowSeconds` 是“下一个窗口的长度”：修改它不会移动已经确定的当前窗口终点，新长度从下一次开窗起生效。`maxTxCount == 0` 或 `maxWindowAmount == 0` 时，该资产禁止相应外流。
 
-**配置变更语义**：`queueLimitPolicyUpdate` / `executeLimitPolicyUpdate` 只覆盖 `enabled`、`maxSingleAmount`、`maxWindowAmount`、`maxTxCount`、`windowSeconds` 这些配置字段，**不修改 `windowEnd`，也不清零 `spentInWindow` / `txCount`**。因此窗口中途调参后：新限额立即作用于仍在进行的窗口，可用额度等于“新上限 − 已用值”；若已用值已超过新上限，当前窗口内该资产的后续支出全部 fail-closed（`WindowAlreadyExceeded` / `WindowCountAlreadyExceeded`），直到窗口滚动。清空当前窗口必须由 PolicyAdmin 显式调用 `resetWindow(account, asset)`，该入口不受 `policyDelay` 约束并发出 `WindowReset(account, asset, resetAt)` 事件；这是唯一的“重开账本”入口，普通限额调整不产生该效果。
+**配置变更语义**：`queueAmountPolicyUpdate` / `queueFrequencyPolicyUpdate` / `queueLimitPolicyUpdate` 与 `executeLimitPolicyUpdate` 只覆盖各自声明段的配置字段（`maxSingleAmount`、`maxWindowAmount`、`maxTxCount`、`windowSeconds`，以及整体入口的 `enabled`），**不修改 `windowEnd`，也不清零 `spentInWindow` / `txCount`**。因此窗口中途调参后：新限额立即作用于仍在进行的窗口，可用额度等于“新上限 − 已用值”；若已用值已超过新上限，当前窗口内该资产的后续支出全部 fail-closed（`WindowAlreadyExceeded` / `WindowCountAlreadyExceeded`），直到窗口滚动。清空当前窗口必须由 PolicyAdmin 显式调用 `resetWindow(account, asset)`，该入口不受 `policyDelay` 约束并发出 `WindowReset(account, asset, resetAt)` 事件；这是唯一的“重开账本”入口，普通限额调整不产生该效果。
 
 **批量**：账户按 `Execution[]` 顺序调用 Hook 解析每个子调用；Hook 对每个资产逐项检查并更新固定窗口计数。该实现不提供独立的预扫描/汇总阶段，但交易具有原子性：任一子调用或后续检查失败，整个账户执行 revert，之前的计数更新随交易回滚。批量仍是 fail-on-error。
 
@@ -156,6 +156,7 @@ AmountLimitPolicy.WindowAlreadyExceeded(address asset, uint256 spent, uint256 li
 FrequencyLimitPolicy.WindowCountExceeded(address asset, uint256 nextCount, uint256 limit)
 FrequencyLimitPolicy.WindowCountAlreadyExceeded(address asset, uint256 count, uint256 limit)
 PolicyManager.InvalidHookContext()
+PolicyManager.PolicyUpdatePending()
 ```
 
 `Blacklisted*` 是为保持既有 ABI 兼容而保留的错误名称；新代码中的策略模块统一称为 `DenylistPolicy`。账户绑定、策略延迟/待生效状态、受保护 Hook 安装/卸载和赎回状态机等特殊条件使用就地 `require + 英文字符串`，例如 `Policy update delay has not elapsed`、`The protected hook cannot be uninstalled` 和 `Redemption timelock has not matured`。
@@ -175,7 +176,15 @@ function checkBatch(
     bytes32 mode,
     Execution[] calldata executions
 ) external;
-function queueLimitPolicyUpdate(address account, address asset, PolicyInput calldata input) external;
+function queueAmountPolicyUpdate(address account, address asset, AmountInput calldata input) external;
+function queueFrequencyPolicyUpdate(address account, address asset, FrequencyInput calldata input) external;
+function queueLimitPolicyUpdate(
+    address account,
+    address asset,
+    bool enabled,
+    AmountInput calldata amount,
+    FrequencyInput calldata frequency
+) external;
 function executeLimitPolicyUpdate(address account, address asset) external;
 function cancelLimitPolicyUpdate(address account, address asset) external;
 function resetWindow(address account, address asset) external;
@@ -204,13 +213,16 @@ spentInWindow       uint128  // 当前窗口已用金额
 
 `FrequencyPolicy` 同构：`enabled`、`maxTxCount`、`windowSeconds`、`windowEnd`、`txCount`。窗口状态（`windowEnd` 与累计值）只由开窗和 `resetWindow` 改写，配置接口不触碰。
 
-配置接口使用不包含运行时计数的输入结构：
+配置接口使用不包含运行时计数、且按策略段拆分的输入结构：
 
 ```text
-PolicyInput {
-  enabled             bool
+AmountInput {
   maxSingleAmount     uint128
   maxWindowAmount     uint128
+  windowSeconds       uint32
+}
+
+FrequencyInput {
   maxTxCount          uint32
   windowSeconds       uint32
 }
@@ -218,7 +230,13 @@ PolicyInput {
 
 实现必须对窄整数转换做显式范围检查；溢出和零 `windowSeconds` 必须失败。`address(0)` 是 ETH 资产标识，非零地址按 ERC-20 token 地址解释；当前源码不验证 token 地址是否有代码，具体外部调用失败仍由目标合约决定。`maxSingleAmount`、`maxWindowAmount` 或 `maxTxCount` 为零时，策略可以配置但相应资产外流会被拒绝；这与“零额度表示禁止”一致。
 
-`PolicyInput` 目前同时驱动金额与频率两个策略：`executeLimitPolicyUpdate` 用同一份输入调用 `setAmountPolicy` 和 `setFrequencyPolicy`。因此调整其中一类规则会一并覆盖另一类的配置字段，调用方必须同时给出完整的金额与频率字段（漏填即按零值写入，零额度表示禁止）。需要清空窗口时使用独立的 `resetWindow`，不要依赖配置更新产生副作用。
+两个输入结构都不含 `enabled`：金额段与频率段各自只能写入自己的配置字段，`setAmountPolicy` / `setFrequencyPolicy` 不触碰任何一条策略的启用开关，额度调整因此在类型层面不可能连带改变开关。
+
+**入口与写入段**：`queueAmountPolicyUpdate` 只声明金额段，`queueFrequencyPolicyUpdate` 只声明频率段，`queueLimitPolicyUpdate` 是唯一的“金额段 + 频率段 + 启用开关”整体入口（部署初始化和需要整体暂停资产时使用）。排队时把声明写入 pending 的 `writeAmount` / `writeFrequency` / `writeEnabled` 标记，`executeLimitPolicyUpdate` 只对已声明的段调用对应 setter，未声明的段完全不被读取或改写。
+
+**启用开关语义**：`enabled == false` 不是“跳过该条限制”，而是该资产的转账在检查阶段直接失败（三条策略是 AND 关系，`checkBatch` 无条件调用三条）。`enabled` 只能通过 `queueLimitPolicyUpdate` 这一整体入口改写，金额或频率专用入口不提供该参数，避免“只想改额度却把开关一并写掉”。
+
+**待生效配置唯一性**：同一 `account + asset` 只有一个 pending 槽位。已有待生效配置时，三个 queue 入口都 revert `PolicyUpdatePending`，必须显式 `cancelLimitPolicyUpdate` 后才能重新排队；不接受第二次排队静默替换已经公开可见、可能已被审核的配置。需要清空窗口时使用独立的 `resetWindow`，不要依赖配置更新产生副作用。
 
 ## 7. 接口级安全约束
 
@@ -236,8 +254,8 @@ PolicyInput {
 | AccountExecutionGuard | `account/AccountExecutionGuard.sol` | `_executeWithRisk`、strict ERC-20 return check | 已集成到账户 |
 | PolicyManager | `policies/PolicyManager.sol` | `registerAccount`、`checkBatch`、policy/denylist lifecycle | 已实现；非 Fork 回归通过 |
 | DenylistPolicy | `policies/DenylistPolicy.sol` | `setDenylisted`、`check` | 独立部署并只接受 PolicyManager |
-| AmountLimitPolicy | `policies/AmountLimitPolicy.sol` | `setAmountPolicy`、`amountPolicy`、`check` | 独立部署并维护金额窗口 |
-| FrequencyLimitPolicy | `policies/FrequencyLimitPolicy.sol` | `setFrequencyPolicy`、`frequencyPolicy`、`check` | 独立部署并维护次数窗口 |
+| AmountLimitPolicy | `policies/AmountLimitPolicy.sol` | `setAmountPolicy`、`setAmountEnabled`、`resetWindow`、`amountPolicy`、`check` | 独立部署并维护金额窗口 |
+| FrequencyLimitPolicy | `policies/FrequencyLimitPolicy.sol` | `setFrequencyPolicy`、`setFrequencyEnabled`、`resetWindow`、`frequencyPolicy`、`check` | 独立部署并维护次数窗口 |
 | RedemptionManager/Timelock | `redemption/RedemptionManager.sol` + `RedemptionTimelock.sol` | `initiate/cancel/mature/completeRedemption` | Account 内部继承 |
 | ModuleLifecycleGuard | `governance/ModuleLifecycleGuard.sol` | `installModule`、`uninstallModule` 的内部约束 | Account 实际继承并调用 |
 | Storage ownership | 各业务合约自身 | 普通 Solidity struct/mapping；共享模块以 account 为 key | 已实现并通过 storage isolation 行为测试 |

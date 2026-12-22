@@ -34,11 +34,11 @@
 | Redemption | redemptionDelay | redemptionState、redeemAfter | Account 内部状态机推进 |
 | RiskControlHook | account → PolicyManager 绑定 | hookData context | Account `onInstall` 写入；pre/post check 只读绑定 |
 | PolicyManager | 策略地址、policyAdmin、policyDelay、active account registry | pending policy/denylist 与 effectiveAt | PolicyAdmin 排队/到期执行/取消；Hook 检查入口触发策略状态写入 |
-| Amount/Frequency Policy | active `PolicyInput` 字段 | windowStart、spentInWindow/txCount | PolicyManager 到期配置；Hook 链路顺序更新 |
+| Amount/Frequency Policy | active `PolicyInput` 字段（含 `windowSeconds`） | windowEnd、spentInWindow/txCount | PolicyManager 到期配置只改配置字段；开窗与 `resetWindow` 改写窗口状态；Hook 链路顺序更新 |
 | DenylistPolicy | 账户/目标 denylist | 无计数 | PolicyManager 到期配置 |
 | OwnerValidator | `owners[account]` | 无运行时计数 | Account `onInstall/onUninstall` 写入/删除 |
 
-计数属于运行态，不能在失败交易后留下持久增量；pending 配置不能在 `effectiveAt` 前覆盖 active 配置。
+计数属于运行态，不能在失败交易后留下持久增量；pending 配置不能在 `effectiveAt` 前覆盖 active 配置。窗口状态（`windowEnd` 与累计值）属于运行态：限额配置更新不得改写它，只有开窗和显式 `resetWindow` 可以。
 
 ## 5. 存储布局示意
 
@@ -64,8 +64,8 @@ PolicyManager immutable configuration (embedded in runtime bytecode)
 
 Policy contract mappings
 ├── Denylist: account => target => denied
-├── Amount: account => asset => limits + windowStart / spentInWindow
-└── Frequency: account => asset => limits + windowStart / txCount
+├── Amount: account => asset => limits + windowEnd / spentInWindow
+└── Frequency: account => asset => limits + windowEnd / txCount
 
 OwnerValidator ordinary mapping
 └── account => signer / validation configuration

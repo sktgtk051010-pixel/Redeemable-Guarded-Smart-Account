@@ -57,7 +57,7 @@ Date:
 | T-05 | 入口覆盖 | Active | 通过 `executeUserOp`、普通 execute、未安装 Executor 分别调用 | 受支持路径统一进 Hook；未授权入口失败 | INV-01/06 | P0 | 已验证 |
 | T-06 | 单元 | denylist target=true | 转 ETH 或 ERC-20 至 denylist 地址 | `BlacklistedTarget`（兼容 Error 名称），目标未被调用 | INV-02 | P0 | 已验证 |
 | T-07 | 单元/边界 | maxSingle=n | amount=n 成功，n+1 失败 | 单笔边界严格按 raw unit | INV-03 | P0 | 已验证 |
-| T-08 | 单元/时间 | window limit/count 已部分使用 | 达到 limit 前后分别交易；跨窗口交易 | 额度/次数边界准确，跨窗重置 | INV-03 | P0 | 已验证 |
+| T-08 | 单元/时间 | window limit/count 已部分使用 | 达到 limit 前后分别交易；跨窗口交易；窗口到期后继续交易 | 额度/次数边界准确；跨窗清零且剩余额度不结转；`windowEnd == 0` 时首笔自动开窗 | INV-03 | P0 | 已验证 |
 | T-09 | Fuzz | 随机 batch、token、selector、长度 | 构造任意混合 calldata | 只能接受枚举形状；不合法输入 fail-closed | INV-02/03/12 | P0 | 已验证 |
 | T-10 | 权限 | Hook installed，Active | Owner 调用普通 uninstall Hook | revert `The protected hook cannot be uninstalled` | INV-05 | P0 | 已验证 |
 | T-11 | 集成/攻击路径 | Active | Owner UserOp 自调用 uninstall/config/execute | 不能绕过受保护 Hook | INV-05/07 | P0 | 已验证 |
@@ -68,7 +68,7 @@ Date:
 | T-16 | 权限 | 任意 caller | 调用治理、规则、资产执行入口；分别覆盖 Owner、PolicyAdmin、EntryPoint、self | 只有规定角色成功；PolicyAdmin 不能直接执行资产 | INV-04/06/10 | P0 | 已验证 |
 | T-17 | 恶意模块 | 恶意 onInstall/onUninstall/reentrant module | 安装/卸载/回调期间重入 | 无权限提升；失败整体回滚 | INV-04/11 | P0 | 已验证 |
 | T-18 | 重入 | 恶意 Hook/Token/Target | 在 preCheck、token transfer、target fallback 中回入 | caller/selector 授权阻断或明确失败；状态不破坏 | INV-04/11 | P0 | 已验证 |
-| T-19 | 配置 | PolicyAdmin 有效，policyDelay>0 | queue 后早执行、到期执行、取消和重复执行 | 早执行失败；到期一次生效；重复执行失败；旧策略不中断 | INV-10 | P1 | 已验证 |
+| T-19 | 配置 | PolicyAdmin 有效，policyDelay>0 | queue 后早执行、到期执行、取消和重复执行；窗口中途调参 | 早执行失败；到期一次生效；重复执行失败；旧策略不中断；调参不清空已用值与窗口终点 | INV-10 | P1 | 已验证 |
 | T-20 | 失败回滚 | 目标 call 将 revert | 先触发计数更新再让目标失败 | 整个 tx revert，计数恢复原值 | INV-13 | P0 | 已验证 |
 | T-21 | Token 边界 | 非标准/fee-on-transfer/rebase/mock callback token | 尝试 transfer/回调/伪造 return | 不在支持范围或明确失败；不写入错误计数 | INV-03/13 | P1 | 支持边界已验证；非标准 Token 明确拒绝 |
 | T-22 | 依赖故障 | EntryPoint/Bundler/PolicyAdmin 不可用的模拟 | 观察失败和恢复路径 | 只影响可用性，不改变安全状态；Owner 赎回语义可解释 | INV-15 | P1 | 依赖故障边界已记录 |
@@ -77,12 +77,13 @@ Date:
 | T-25 | Gas 基线 | 非 Fork 测试的执行 Gas | 使用 `forge snapshot` 生成基线，使用 `forge snapshot --check` 校验 | 已提交快照与当前结果一致；Gas 数值不改变安全和权限结论 | N/A | P2 | CI 门禁 |
 | T-26 | 测试网 | Manifest、部署脚本和网络配置 | DeployAll dry-run、配置校验和验收记录 | chain id、EntryPoint、模块绑定和策略绑定符合交付配置 | A-05 | P1 | Sepolia dry-run 已验证；真实广播属于网络运维步骤 |
 | T-27 | 构造器/部署配置 | 零地址、EOA、普通合约、canonical EntryPoint | 部署 Account、Factory，并运行部署/Fork 配置校验 | 只有 canonical v0.7 地址且存在链上代码时成功 | INV-16 | P0 | 本地和 Mainnet Fork 均已验证 |
+| T-28 | 配置/窗口状态 | 窗口内已用 90、上限 100 | 调高上限到 150 并把窗长改成 1 小时；调低上限到 50；显式 `resetWindow` | 可用额度 = 新上限 − 已用值（60，而非 150）；窗长变更不移动当前窗口终点；已用值超新上限时 fail-closed；`resetWindow` 清零计数并发出 `WindowReset` | INV-03/10 | P0 | 已验证 |
 
 ## 6. 单元测试细分
 
 - `ModeDecoder`: 长度、callType、execType、selector、payload 边界。
 - `AssetParser`: ETH value、ERC-20 `transfer` 参数、拒绝 `transferFrom` 和短 calldata。
-- `WindowCounter`: 首次窗口、边界时间、计数/金额溢出、跨窗口重置。
+- `WindowCounter`: 首次窗口（`windowEnd == 0` 自动开窗）、边界时间、计数/金额溢出、跨窗口清零且不结转、配置更新不改写窗口状态、`resetWindow` 显式清空。
 - `RedemptionStateMachine`: 合法边、重复调用、Pending/Redeemable/ Redeemed 权限。
 - `PolicyDelay`: queue/execute/cancel/repeated execution/effectiveAt；UserOperation nonce 重放由 EntryPoint 测试单独覆盖。
 - `ModuleGuard`: Hook type、重复安装、受保护卸载、回调失败。
@@ -92,7 +93,7 @@ Date:
 - `AccountInitialization`: initializer caller、重复初始化、零地址/零延时、Validator/Hook module type、`validatorData` Owner 一致性和回调失败回滚。
 - `EntryPointBinding`: Account/Factory 拒绝零地址、EOA、非 canonical 合约；测试替身只能放置到项目锁定的 canonical 地址，不能放宽生产构造器校验。
 - `OwnerValidator`: 65 字节签名、`v/r/s` 边界、错误账户、错误 digest、共享 Validator 的账户隔离、无效签名返回 `SIG_VALIDATION_FAILED`，以及 Account 对 `validationData` 的原样透传；补充非零 packed validationData（含 validAfter/validUntil）的 Account/EntryPoint 集成边界。不在 Validator 中测试 nonce 写入，因为 nonce 由 EntryPoint 管理。
-- `PolicyManagerConfig`: `PolicyInput` 的零额度语义、`windowSeconds` 非零、单笔上限不大于窗口上限、pending 生效时间、取消和重复执行。
+- `PolicyManagerConfig`: `PolicyInput` 的零额度语义、`windowSeconds` 非零、单笔上限不大于窗口上限、pending 生效时间、取消和重复执行、窗口中途调参不清空计数、`resetWindow` 不受 `policyDelay` 约束并发出 `WindowReset`。
 - `DenylistPolicy`: 目标地址与资产地址分别 denylist，queue/execute/cancel 全部走 delay，未配置账户和非 PolicyAdmin 失败。
 - `RiskControlHookContext`: `preCheck` 返回的完整 account/caller/value/mode/executionCalldata/contextHash/bypassed 编码、`postCheck` 的 account 约束和 contextHash 重算，以及篡改上下文失败。
 - `RedemptionState`: `Active -> RedemptionPending -> Redeemable -> Redeemed`、Pending 取消、边界时间、公开 mature、Owner-only complete，以及 Redeemed 后 Hook 旁路但不卸载。

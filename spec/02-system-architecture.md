@@ -171,9 +171,10 @@ sequenceDiagram
 
 1. `PolicyAdmin` 读取当前限额策略并提交 `queueLimitPolicyUpdate(account, asset, input)`。
 2. PolicyManager 保存 pending policy 和 `effectiveAt = block.timestamp + policyDelay`；旧策略继续生效。
-3. 等待期结束后，`executeLimitPolicyUpdate` 使新的金额和频率限额策略生效并发出事件。
+3. 等待期结束后，`executeLimitPolicyUpdate` 使新的金额和频率限额策略生效并发出事件。该步骤只覆盖 `enabled`、单笔/窗口上限、`maxTxCount` 和 `windowSeconds`，**不清空 `spentInWindow` / `txCount`，也不移动当前窗口的 `windowEnd`**：新限额立即作用于仍在进行的窗口，`windowSeconds` 的新值从下一个窗口起生效。
 4. 错误或不再需要的 pending 更新可由 PolicyAdmin 取消；取消不改变当前生效策略。
-5. `Redeemed` 后 RiskControlHook 逻辑旁路；策略配置接口仍可查询/更新，但不再产生受保护资产约束，配置变更不能被表述为继续提供风控。
+5. 需要清空当前窗口（重开账本）时，PolicyAdmin 显式调用 `resetWindow(account, asset)`；该入口不受 `policyDelay` 约束，发出 `WindowReset(account, asset, resetAt)`，是唯一能把窗口累计值归零的配置路径。
+6. `Redeemed` 后 RiskControlHook 逻辑旁路；策略配置接口仍可查询/更新，但不再产生受保护资产约束，配置变更不能被表述为继续提供风控。
 
 策略变更不会直接改变 Owner、模块注册表或赎回状态。推荐部署中 Owner 与 PolicyAdmin 使用不同地址，并分别交由独立多签控制；本项目只接收这两个地址并执行权限隔离，不内置多签合约。若二者相同，必须在部署清单中标记为弱化信任配置。
 

@@ -125,7 +125,9 @@ function isGovernanceCall(address account, bytes calldata callData) external pur
 
 **单笔和计量单位**：ETH 使用 `address(0)` 作为 asset，金额为 wei；ERC-20 使用 token 合约地址作为 asset，金额为 token 最小单位原始整数，不读取 decimals、不做美元换算、不做四舍五入。单笔额度 `maxSingleAmount == 0` 表示该资产禁止外流，而不是无限额度。
 
-**固定窗口**：AmountPolicy 为每个 `account + asset` 保存 `windowStart` 和 `spentInWindow`；FrequencyPolicy 为每个 `account + asset` 保存独立的 `windowStart` 和 `txCount`。当 `block.timestamp >= windowStart + windowSeconds` 时，对应策略的下一笔交易将窗口起点重置为当前时间并清零对应累计值；不使用滑动窗口。`maxTxCount == 0` 或 `maxWindowAmount == 0` 时，该资产禁止相应外流。
+**固定窗口**：AmountPolicy 为每个 `account + asset` 保存 `windowEnd`（当前窗口的到期时刻）和 `spentInWindow`；FrequencyPolicy 为每个 `account + asset` 保存独立的 `windowEnd` 和 `txCount`。`windowEnd == 0` 表示尚未开窗：下一笔检查按当次 `windowSeconds` 写入 `windowEnd = block.timestamp + windowSeconds` 并开始累计。当 `block.timestamp >= windowEnd` 时，下一笔交易以同样方式重新开窗并清零对应累计值。不使用滑动窗口，剩余额度不结转到下一个窗口。`windowSeconds` 是“下一个窗口的长度”：修改它不会移动已经确定的当前窗口终点，新长度从下一次开窗起生效。`maxTxCount == 0` 或 `maxWindowAmount == 0` 时，该资产禁止相应外流。
+
+**配置变更语义**：`queueLimitPolicyUpdate` / `executeLimitPolicyUpdate` 只覆盖 `enabled`、`maxSingleAmount`、`maxWindowAmount`、`maxTxCount`、`windowSeconds` 这些配置字段，**不修改 `windowEnd`，也不清零 `spentInWindow` / `txCount`**。因此窗口中途调参后：新限额立即作用于仍在进行的窗口，可用额度等于“新上限 − 已用值”；若已用值已超过新上限，当前窗口内该资产的后续支出全部 fail-closed（`WindowAlreadyExceeded` / `WindowCountAlreadyExceeded`），直到窗口滚动。清空当前窗口必须由 PolicyAdmin 显式调用 `resetWindow(account, asset)`，该入口不受 `policyDelay` 约束并发出 `WindowReset(account, asset, resetAt)` 事件；这是唯一的“重开账本”入口，普通限额调整不产生该效果。
 
 **批量**：账户按 `Execution[]` 顺序调用 Hook 解析每个子调用；Hook 对每个资产逐项检查并更新固定窗口计数。该实现不提供独立的预扫描/汇总阶段，但交易具有原子性：任一子调用或后续检查失败，整个账户执行 revert，之前的计数更新随交易回滚。批量仍是 fail-on-error。
 
@@ -150,7 +152,9 @@ ExecutionDecoder.UnsupportedCallShape(bytes4 selector)
 AmountLimitPolicy.PolicyMissing(address asset)
 AmountLimitPolicy.SingleLimitExceeded(address asset, uint256 amount, uint256 limit)
 AmountLimitPolicy.WindowAmountExceeded(address asset, uint256 nextAmount, uint256 limit)
+AmountLimitPolicy.WindowAlreadyExceeded(address asset, uint256 spent, uint256 limit)
 FrequencyLimitPolicy.WindowCountExceeded(address asset, uint256 nextCount, uint256 limit)
+FrequencyLimitPolicy.WindowCountAlreadyExceeded(address asset, uint256 count, uint256 limit)
 PolicyManager.InvalidHookContext()
 ```
 
@@ -174,6 +178,7 @@ function checkBatch(
 function queueLimitPolicyUpdate(address account, address asset, PolicyInput calldata input) external;
 function executeLimitPolicyUpdate(address account, address asset) external;
 function cancelLimitPolicyUpdate(address account, address asset) external;
+function resetWindow(address account, address asset) external;
 function queueDenylistPolicyUpdate(address account, address target, bool denied) external;
 function executeDenylistPolicyUpdate(address account, address target) external;
 function cancelDenylistPolicyUpdate(address account, address target) external;
@@ -192,10 +197,12 @@ function cancelDenylistPolicyUpdate(address account, address target) external;
 enabled             bool
 maxSingleAmount     uint128
 maxWindowAmount     uint128
-windowSeconds       uint32
-windowStart         uint64
-spentInWindow       uint128
+windowSeconds       uint32   // 下一个窗口的长度
+windowEnd           uint64   // 当前窗口到期时刻；0 表示尚未开窗
+spentInWindow       uint128  // 当前窗口已用金额
 ```
+
+`FrequencyPolicy` 同构：`enabled`、`maxTxCount`、`windowSeconds`、`windowEnd`、`txCount`。窗口状态（`windowEnd` 与累计值）只由开窗和 `resetWindow` 改写，配置接口不触碰。
 
 配置接口使用不包含运行时计数的输入结构：
 
@@ -210,6 +217,8 @@ PolicyInput {
 ```
 
 实现必须对窄整数转换做显式范围检查；溢出和零 `windowSeconds` 必须失败。`address(0)` 是 ETH 资产标识，非零地址按 ERC-20 token 地址解释；当前源码不验证 token 地址是否有代码，具体外部调用失败仍由目标合约决定。`maxSingleAmount`、`maxWindowAmount` 或 `maxTxCount` 为零时，策略可以配置但相应资产外流会被拒绝；这与“零额度表示禁止”一致。
+
+`PolicyInput` 目前同时驱动金额与频率两个策略：`executeLimitPolicyUpdate` 用同一份输入调用 `setAmountPolicy` 和 `setFrequencyPolicy`。因此调整其中一类规则会一并覆盖另一类的配置字段，调用方必须同时给出完整的金额与频率字段（漏填即按零值写入，零额度表示禁止）。需要清空窗口时使用独立的 `resetWindow`，不要依赖配置更新产生副作用。
 
 ## 7. 接口级安全约束
 

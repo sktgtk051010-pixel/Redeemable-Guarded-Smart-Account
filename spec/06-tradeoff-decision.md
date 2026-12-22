@@ -171,3 +171,13 @@
 - **限制**：PolicyAdmin 丢失会导致策略无法继续排队、执行或取消；错误或恶意配置可能造成拒绝服务。该地址不能在当前部署中自助恢复或轮换。
 - **安全影响**：这是治理可用性和运维恢复约束，不等同于 PolicyAdmin 可以直接盗取账户资产；部署必须使用预先验证且具备恢复能力的治理地址。
 - **轮换边界**：Owner/Guardian/多签权限、延迟、取消窗口、旧管理员 pending 更新处理和抗 DoS 测试属于独立治理设计，不能仅增加一个无延迟 setter。
+
+## ADR-018：限额配置与窗口状态分离，窗口到期时刻在开窗时固定
+
+- **背景**：`AmountLimitPolicy` / `FrequencyLimitPolicy` 曾用 `windowStart + windowSeconds` 在每次检查时现算到期时刻，并在 `set*Policy` 中把窗口起点重置为当前时间、清零累计值。结果是窗口中途调参等价于重新发放额度：已用 90、上限 100 的窗口把上限调到 150 后可用额度变成 150 而不是 60；把上限收窄到 50 反而还能再花 50；把 `windowSeconds` 改小则会立刻判定过期，形成第三条“清零”通道。
+- **备选**：A. 保持现状并把“调参即重置”写成契约；B. 限额更新只在当前窗口结束后生效；C. 立刻生效但保留累计值，并把到期时刻在开窗时固定为绝对时间戳。
+- **采用**：C。`AmountPolicy` / `FrequencyPolicy` 保存 `windowEnd`，开窗时写入 `block.timestamp + windowSeconds`；`set*Policy` 只覆盖 `enabled`、单笔/窗口上限、`maxTxCount`、`windowSeconds`，不触碰 `windowEnd` 和累计值；`windowSeconds` 只在下一次开窗时被读取；清零只能通过 `PolicyManager.resetWindow` 显式触发并发出 `WindowReset`。
+- **理由**：限额变更与“重开账本”是两件事，必须分开。A 让窗口上限失去意义；B 牺牲紧急收紧能力（发现异常时无法立即止血），且要在 PolicyManager 已有 pending 机制之上再叠一层时间条件。
+- **限制**：收紧到低于已用值时，当前窗口内该资产 fail-closed（`WindowAlreadyExceeded` / `WindowCountAlreadyExceeded`），需要等窗口滚动或显式 `resetWindow`；`resetWindow` 不受 `policyDelay` 约束，属于 PolicyAdmin 的即时权限，必须纳入监控。
+- **安全影响**：窗口额度不再能被配置更新重复发放；残余风险转为“PolicyAdmin 可显式调用 `resetWindow` 提前发放额度”，该动作有事件可审计，属于治理信任边界。
+- **重新评估**：若要根治“调参时机影响额度”，需要换成按时间衰减的额度模型（token bucket / 滑动窗口），代价是存储与 gas 上升，并与 ADR-005 的固定窗口结论冲突，应作为版本级模型升级单独立项。

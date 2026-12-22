@@ -51,9 +51,7 @@ contract FrequencyLimitPolicyTest is Test {
         assertEq(updated.txCount, 3, "count must be preserved");
         assertEq(updated.windowEnd, block.timestamp + 1000, "window end must not be recomputed");
 
-        vm.expectRevert(
-            abi.encodeWithSelector(FrequencyLimitPolicy.WindowCountAlreadyExceeded.selector, asset, 3, 1)
-        );
+        vm.expectRevert(abi.encodeWithSelector(FrequencyLimitPolicy.WindowCountAlreadyExceeded.selector, asset, 3, 1));
         policy.check(_context());
     }
 

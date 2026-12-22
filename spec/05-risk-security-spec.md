@@ -19,9 +19,9 @@
 | RSK-09 Reentrancy | Hook/install/token/target 外部调用回入账户 | 赎回、计数或模块状态被重入 | `preCheck` 解析阶段无任意外部调用；当前主要依赖 Account caller 检查、Hook selector 白名单和 EVM 回滚，不宣称存在通用 reentrancy guard | T-17,T-18,T-21 | 目标/Token/模块回调仍需恶意合约测试 |
 | RSK-10 时间锁边界 | 攻击者或用户在 `redeemAfter` 前后调用 | 过早旁路或错误拒绝 | 明确 `>=` 条件；mature/complete 状态机测试 | T-14,T-15 | 矿工/验证者时间戳有协议允许范围，延时应留余量 |
 | RSK-11 账户升级绕过 | 账户内核被替换 | 内核替换，所有不变量失效 | 当前实现不可升级，没有代理升级入口 | T-24 | 不可升级部署降低了升级绕过面，同时提高了版本迁移成本 |
-| RSK-12 频次统计异常 | 边界时间、溢出或 batch 计数错误 | 限频失效或过度拒绝 | 原始单位、显式窄整数检查、固定窗口模型和 fuzz | T-07,T-08,T-09,T-23 | 不支持滑动窗口和跨链聚合 |
+| RSK-12 频次统计异常 | 边界时间、溢出、batch 计数错误或窗口中途调参 | 限频失效或过度拒绝 | 原始单位、显式窄整数检查、固定窗口模型、开窗时固定 `windowEnd`、配置更新不清零计数和 fuzz | T-07,T-08,T-09,T-23,T-28 | 不支持滑动窗口和跨链聚合；窗口相位随首笔交易漂移 |
 | RSK-13 Hook 永久拒绝服务 | 恶意 Hook 或错误规则总是 revert | 账户资产暂时无法转出 | 保护 Hook 仍可通过 Owner 时间锁逻辑旁路；配置变更延迟且可取消 | T-19,T-20 | Owner 不可用时没有独立恢复主体 |
-| RSK-14 风控配置错误 | PolicyAdmin 设置过低或错误 denylist | 过度拒绝或错误允许 | Policy update delay、旧策略继续生效、事件和 manifest | T-19,T-22 | 配置人/Owner 仍可犯错；规则不具备价格语义 |
+| RSK-14 风控配置错误 | PolicyAdmin 设置过低或错误 denylist，或误调限额 | 过度拒绝或错误允许 | Policy update delay、旧策略继续生效、限额变更不清空窗口累计值（避免调参重复发放额度）、`resetWindow` 独立且带事件、事件和 manifest | T-19,T-22,T-28 | 配置人/Owner 仍可犯错；规则不具备价格语义；PolicyAdmin 可显式 `resetWindow` 提前发放额度，属治理信任边界 |
 | RSK-15 依赖组件失效 | EntryPoint/Bundler/Token/RPC 不可用 | 可用性、操作延迟 | 将服务依赖与资产规则分离；允许链上复核 | T-22,部署验收 | 当前工程不提供备用 Bundler/恢复服务 |
 | RSK-16 未知 selector 伪装 | 攻击者构造 ABI 短数据或相似 selector | 未解析操作绕过计量 | 长度、selector、mode、目标和返回行为全部 fail-closed | T-03,T-04,T-09 | 支持面固定为当前白名单；未知 selector 永久拒绝 |
 | RSK-17 模块回调阻塞 | 恶意 `onInstall/onUninstall` 永久 revert | 模块治理 DoS | Protected Hook 不依赖 uninstall；普通模块回调失败整体回滚 | T-10,T-17 | 普通模块误装仍可能阻塞自身卸载 |

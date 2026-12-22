@@ -52,7 +52,7 @@
 
 - ERC-4337 v0.7 `PackedUserOperation` 入口。
 - ERC-7579 Validator、Hook 和基本模块生命周期接口。
-- Risk Hook：收款地址 denylist、ETH/有限 ERC-20 单笔限额、固定窗口金额和次数限频。
+- Risk Hook：收款地址 denylist、ETH/有限 ERC-20 单笔限额、固定窗口金额和次数限频（限额变更立即生效但不重置已用额度，重开窗口需显式 `resetWindow`）。
 - 只支持 canonical single call 和 fail-on-error batch call；拒绝 delegatecall、staticcall、try-mode 和未知调用形状。
 - PolicyAdmin 延迟配置规则；配置在等待期结束后才生效。
 - Owner 主动发起、取消或完成的赎回状态机。
@@ -122,7 +122,7 @@
 | 编号 | 标准 | 验证依据 |
 | --- | --- | --- |
 | A-01 | Active、RedemptionPending、Redeemable 状态下的所有受支持资产出口都通过 Risk Hook；未知入口失败 | INV-01、T-01/T-02/T-05 |
-| A-02 | denylist、单笔限额、固定窗口金额/次数按统一单位执行 | INV-02、T-06/T-07/T-08 |
+| A-02 | denylist、单笔限额、固定窗口金额/次数按统一单位执行；窗口中途调参不重复发放额度 | INV-02/10、T-06/T-07/T-08/T-28 |
 | A-03 | 普通卸载、自调用、批量和未授权 Executor 不能解除 Hook | INV-04/05/07、T-10/T-11/T-12 |
 | A-04 | 赎回在等待期内仍强制风控，到期后只能通过 Owner 完成逻辑旁路 | INV-08、T-13/T-14/T-15 |
 | A-05 | 状态布局、依赖版本和部署参数可复现 | [`./07-storage-version-spec.md`](./07-storage-version-spec.md)、T-24 |

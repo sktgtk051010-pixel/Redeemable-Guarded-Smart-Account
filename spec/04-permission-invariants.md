@@ -59,7 +59,7 @@ PolicyAdmin 同样是一次绑定、不可轮换的治理地址。它不能直�
 | INV-06 | Account `installed[MODULE_TYPE_EXECUTOR][msg.sender]`、非 Redeemed 状态和 `target != address(this)` 检查 | `executeFromExecutor` | `UnsupportedExecutor`、Executor 状态/账户目标错误 | T-12,T-16 |
 | INV-07 | Hook 仅放行有限治理 selector；Executor 入口额外拒绝所有账户 self-call | self-call execution | `ExecutorCannotCallAccount` | T-11,T-12 |
 | INV-08/09 | Account redemption state machine；Hook 只在紧凑赎回状态 `riskState == Redeemed` 时旁路 | `initiate/cancel/mature/completeRedemption`、执行入口 | 赎回状态和时间锁 `require` 字符串 | T-13–T-15 |
-| INV-10 | PolicyManager 的 `policyAdmin`、pending config、`effectiveAt` | `queue/execute/cancelLimitPolicyUpdate`、denylist 同类接口 | `OnlyPolicyAdmin`、策略延迟/待生效状态 `require` 字符串 | T-19 |
+| INV-10 | PolicyManager 的 `policyAdmin`、pending config、`effectiveAt`；限额配置更新只改配置字段，窗口状态（`windowEnd`、`spentInWindow`、`txCount`）只能由开窗和显式 `resetWindow` 改写 | `queue/execute/cancelLimitPolicyUpdate`、`resetWindow`、denylist 同类接口 | `OnlyPolicyAdmin`、策略延迟/待生效状态 `require` 字符串；`WindowAlreadyExceeded` / `WindowCountAlreadyExceeded` | T-19,T-28 |
 | INV-11 | Validator/Hook 的 `onInstall` 回调只由 Account 初始化/治理路径触发 | `initialize`、module lifecycle | 回调 revert 时整笔交易回滚 | T-17,T-18 |
 | INV-12 | `ExecutionDecoder.isSupported`、selector/长度解析和 Hook 资产形状校验 | all execution modes | `UnsupportedExecutionMode`、`UnsupportedCallShape` | T-03,T-04,T-09 |
 | INV-13 | EVM 原子回滚覆盖 Hook 计数、目标 call 和 `postCheck` | single/batch target revert | 交易 revert，计数保持原值 | T-20 |

@@ -115,33 +115,57 @@ Date:
 | INV-02/03/12 | T-03、T-04、T-06–T-09、T-21a | 单笔与 batch 的每子调用解析、未知 mode/selector fail-closed |
 | INV-04/05/11 | T-10、T-11、T-17、T-18、T-21b | 初始化/卸载回调重入、Hook 永久拒绝卸载、模块表前后状态 |
 | INV-08/09/15 | T-13–T-15、T-22、T-31 | 时间推进、事件顺序、Owner key compromised 模型、Hook 故障下赎回后仍可转出 |
-| INV-10 | T-19 | PolicyAdmin 与 Account Owner 角色不能互相替代 |
+| INV-10 | T-19、T-32 | PolicyAdmin 与 Account Owner 角色不能互相替代；限额与名单两条延迟队列都不接受二次排队覆盖 |
 | INV-13/14 | T-20、T-23、T-24 | 失败回滚、普通 storage、跨账户隔离 |
+| INV-16 | T-27 | canonical v0.7 EntryPoint 绑定：Account/Factory 构造器、部署脚本、Fork fixture 与测试替身统一要求固定地址且链上存在代码 |
+| INV-17 | T-02 | prefund 支付是 `validateUserOp` 内的裸 call，不调用 Hook、不进入三条策略、不写窗口计数 |
+
+本表必须覆盖 [`./04-permission-invariants.md`](./04-permission-invariants.md) 中出现的全部 INV 编号；新增或合并不变量时，同步更新本表与 §8 的验收顺序。表内每个 INV 都必须有至少一条用例的实际执行结果，缺项不得签核。
 
 ## 8. 端到端验收顺序
 
-1. 先跑 T-24，确认编译/依赖/Manifest，再跑单元。
-2. 再跑 T-01–T-12 的正常/负向路径。
+1. 先跑 T-24 与 T-27，确认编译/依赖/Manifest 与 canonical EntryPoint 绑定，再跑单元。
+2. 再跑 T-01–T-12 的正常/负向路径（含 T-02 的 prefund 支付路径，对应 INV-17）。
 3. 再跑 T-13–T-23 状态机、恶意合约和 invariant。
 4. 最后执行 T-25/T-26a；T-25 在当前阶段先做“恢复基线”：从 CI 的 `gas-snapshot` artifact 取文件、提交入库、删除 `.gitignore` 中的 `/.gas-snapshot`、把 CI 步骤改回 `--check`，之后只有审查并接受性能变化才更新基线；同时把实际 Gas 和失败记录写回项目资料。T-26b 的 tx hash 与事件属于发布阶段证据，不能在 T-26a 阶段写入。
+5. 签核前核对 §7 映射表：表中每个 INV 都必须有对应用例的实际执行结果。任一 INV 缺用例或缺结果即不得签核，也不能用覆盖率达标代替不变量验证。
 
 ## 9. 最近一次实际验证记录
 
-验证日期：2026-12-18（Asia/Shanghai）；本次文档一致性审查使用同一源码基线。
+### 9.1 当前可复核记录
+
+以下结果可按下述基线完整重跑，四要素齐全：
+
+```text
+验证日期：2026-12-23（Asia/Shanghai）
+源码基线：commit c484276（复核：git checkout c484276）
+工具链：forge 1.7.1（dist build，Commit SHA 4072e48705af9d93e3c0f6e29e93b5e9a40caed8）、Solc 0.8.27（foundry.toml 固定）
+运行环境：Windows 11，PowerShell 7.6.4
+复核命令：git checkout c484276 && forge build && forge test --no-match-path 'test/fork/**' && forge fmt --check
+```
 
 | 命令/范围 | 实际结果 |
 | --- | --- |
-| `forge fmt --check` | 通过 |
-| `forge build` | 通过，Solidity `0.8.27`；无 Solidity 编译错误，仅有本机 Foundry signature cache 写入权限警告 |
-| `forge test --no-match-path 'test/fork/**'` | 152 passed、0 failed、0 skipped；包含 Handler 无静默 catch、赎回状态模型、三类 Batch 子调用回滚、Hook contextHash 篡改、Hook 自身恒失败下的赎回旁路、恶意 Token 回调和 UserOperation 执行失败测试；Invariant 输出的预期无效操作 revert 保留在 Foundry 统计中 |
-| `forge test --match-path 'test/fork/*.t.sol'` | 11 passed、0 failed、0 skipped；11 个用例真实连接 Mainnet Fork 并完成断言 |
+| `forge fmt --check` | 通过（无输出） |
+| `forge build` | 通过，Solidity `0.8.27`；仅有本机 Foundry signature cache 写入权限警告，无编译错误 |
+| `forge test --no-match-path 'test/fork/**'` | 152 passed、0 failed、0 skipped（37 个 suite）；包含 Handler 无静默 catch、赎回状态模型、三类 Batch 子调用回滚、Hook contextHash 篡改、Hook 自身恒失败下的赎回旁路、合约 Owner 的 ERC-1271 验签（含 revert 降级）、恶意 Token 回调和 UserOperation 执行失败测试；Invariant 输出的预期无效操作 revert 保留在 Foundry 统计中 |
 | `forge coverage --report summary --no-match-path 'test/fork/**'` | 152 passed、0 failed、0 skipped；全仓库汇总为 73.31% lines、71.11% statements、55.94% branches、83.21% functions；源码过滤后的 `src/` 加权总计为 98.29% lines、95.58% statements、78.40% branches、100% functions |
-| `forge snapshot --check --no-match-path 'test/fork/**'` | 基线入库阶段通过；当前阶段 `.gas-snapshot` 未入库，CI 改为生成并上传 artifact，见 T-25。Gas snapshot 只作为性能回归基线，不改变功能和权限结论 |
-| Mainnet Fork，区块 `26630584` | 11 passed、0 failed、0 skipped；覆盖真实 EntryPoint、ERC-20、UserOperation、账户部署、赎回和风控路径；多账户与模块生命周期的重复 Fork 用例已移除 |
-| Sepolia `DeployAll` dry-run（T-26a） | 通过，chain id `11155111`；未设置 `PRIVATE_KEY`，脚本未进入广播上下文；链上交易数 0，未产生合约地址 |
-| 链上发布验收（T-26b） | 未执行：本版本不广播；交付时需补 chain id、合约地址、tx hash、事件日志、复核记录与 Manifest 终版 |
+| `forge snapshot --no-match-path 'test/fork/**'` | 未建立入库基线：`.gas-snapshot` 当前不入库，CI 只生成并上传 artifact，见 T-25。Gas snapshot 只作性能回归基线，不改变功能与权限结论 |
 
-Fork 测试通过 `AA_WALLET_FORK_NETWORK=mainnet` 选择 Mainnet，也支持 Sepolia 配置。测试代码不读取 `PRIVATE_KEY`，只读取 RPC、固定区块、EntryPoint 和可选 ERC-20 配置。本版本 Mainnet Fork 已获得真实 EntryPoint、真实 ERC-20 和固定区块状态的回归证据；CI 需要保持相同的 RPC 注入方式和测试门禁。
+上表每个数字都对应 `c484276` 这一次运行；没有运行过的行不出现在 9.1。
+
+### 9.2 历史记录（当次未留存基线，不可复核）
+
+以下结果来自更早的运行，**当次未留存 Git commit、未留存 Forge 版本、未留存完整命令日志**，因此无法按同一条件复核，也不能用当前版本代填：
+
+| 日期 | 命令/范围 | 当次结论 | 留存情况 |
+| --- | --- | --- | --- |
+| 2026-12-18 | `forge test --match-path 'test/fork/*.t.sol'` | 11 passed、0 failed、0 skipped；Mainnet Fork，区块 `26630584` | commit、Forge 版本、日志均未留存；需注入 RPC 才能重跑，本地默认不执行 |
+| 2026-12-18 | Mainnet Fork 集成路径 | 覆盖真实 EntryPoint、ERC-20、UserOperation、账户部署、赎回和风控路径 | 同上；多账户与模块生命周期的重复 Fork 用例已移除 |
+| 2026-12-18 | Sepolia `DeployAll` dry-run（T-26a） | 通过，chain id `11155111`；未设置 `PRIVATE_KEY`，未进入广播上下文，未产生合约地址 | 同上 |
+| 未执行 | 链上发布验收（T-26b） | 本版本不广播 | 交付时需补 chain id、合约地址、tx hash、事件日志、复核记录与 Manifest 终版 |
+
+Fork 测试文件仍在仓库的 `test/fork/` 下，通过 `AA_WALLET_FORK_NETWORK=mainnet` 选择 Mainnet，也支持 Sepolia 配置；测试代码不读取 `PRIVATE_KEY`，只读取 RPC、固定区块、EntryPoint 和可选 ERC-20 配置。重跑 Fork 套件会写入 9.1 并补齐基线信息，在此之前它只是历史证据。
 
 ## 10. 禁止的测试表述
 

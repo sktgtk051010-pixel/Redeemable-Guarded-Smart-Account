@@ -36,6 +36,7 @@
 | INV-14 | 账户、Hook、PolicyManager、策略和 Validator 状态只能由各自拥有者通过指定接口修改；普通 Solidity storage 按合约边界、共享模块按 account key 隔离 | 所有状态 | 状态归属、权限和账户 mapping 一致 | 错误 account key、跨账户读写、代理误用 | storage isolation 行为测试 + 构建产物检查 | T-24 |
 | INV-15 | Owner 私钥失陷时，攻击者可以按设计发起赎回，但不能在等待期内即时旁路 | Owner key compromised model | 时间锁 delay 非零且完成函数有时间检查 | `initiate` 直接设置 Redeemed、时间戳边界错误 | 攻击者模型测试 | T-15,T-22 |
 | INV-16 | Account 和 Factory 只能绑定项目锁定的 canonical ERC-4337 v0.7 EntryPoint，且该地址必须存在合约代码 | 构造和部署 | canonical 地址常量、代码存在性和部署配置一致 | 传入零地址、EOA、普通合约或其他 EntryPoint | 构造器负向测试、部署/Fork 配置校验 | T-27 |
+| INV-17 | 网络费用（prefund 与 Gas）支付不进入任何风控计量：不计入金额/次数窗口，也不受 denylist 与额度检查约束；额度充足不等于能支付 Gas | 所有状态，`validateUserOp` 阶段 | EntryPoint v0.7 的 prefund 规则与账户 ETH 余额由外部决定 | 把“窗口还有额度”误当作“可支付 Gas”；用费用路径绕过资产策略 | 代码路径核对 + UserOperation 预付款用例 | T-02 |
 
 ## 3.1 赎回安全性与活性边界
 
@@ -66,12 +67,13 @@ PolicyAdmin 同样是一次绑定、不可轮换的治理地址。它不能直�
 | INV-14 | Account、Hook、PolicyManager、三个策略和 Validator 通过各自普通 Solidity storage 保存状态；共享模块以 account 一级 key 隔离 | 多合约部署 | 跨账户读取/写入不一致 | T-24 |
 | INV-15 | `redemptionDelay > 0`、`block.timestamp >= redeemAfter`、Owner-only complete | redemption state machine | 等待期内无法进入 `Redeemed` | T-15,T-22 |
 | INV-16 | `EntryPointConfig.requireCanonicalV07` 同时约束 canonical 地址和链上代码 | Account/Factory constructor、DeploymentConfig、ForkFixture | `InvalidEntryPoint` 或部署配置错误 | T-27 |
+| INV-17 | `GuardedSmartAccount.validateUserOp` 在进入 `_executeWithRisk` 之前向 EntryPoint 支付 `missingAccountFunds`，该 `call` 不调用 Hook、不经过策略 | `validateUserOp` → EntryPoint | `PrefundPaymentFailed`；余额不足时 EntryPoint 侧验证失败 | T-02 |
 
 当前实现的边界也必须写入测试预期：`installModule` 支持 Validator(1)、Executor(2) 和受保护 Hook(4)，明确拒绝 Fallback(3)，且 Hook 不能替换或卸载；Factory、PolicyManager 和三个策略是独立部署合约，RedemptionManager/Timelock 与 ModuleLifecycleGuard 是 Account 继承的内部组件，整个系统仍不可升级。
 
 ## 5. 验证优先级
 
-P0：INV-01、04、05、08、09、12、16；P1：INV-02、03、06、07、10、13；P2：INV-11、14、15。任何 P0 失败都不得宣称当前工程达到安全交付门槛。
+P0：INV-01、04、05、08、09、12、16；P1：INV-02、03、06、07、10、13、17；P2：INV-11、14、15。任何 P0 失败都不得宣称当前工程达到安全交付门槛。
 
 ## 6. 当前验证状态与解释边界
 

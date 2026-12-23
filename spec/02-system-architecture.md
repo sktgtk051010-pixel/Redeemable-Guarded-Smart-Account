@@ -174,6 +174,8 @@ sequenceDiagram
 
 实现细节区分两种 `value`：目标子调用的 ETH 数量保存在 `Execution.value` 并用于实际目标调用；当前 Account/Hook 传给 `ExecutionDecoder.contextFor` 的 `value` 是外层账户调用的 `msg.value`，写入 `RiskContext.value`。三个内置策略使用解析后的 `context.amount` 进行资产计量，`RiskContext.value` 不作为单个子调用金额使用。
 
+时序图中的 prefund 与业务转账是两条独立路径：`validateUserOp` 向 EntryPoint 支付 `missingAccountFunds` 发生在 Hook 之前，不调用 Hook、不进入三个策略，也不写入任何窗口计数（INV-17）。因此图中的 `A-->>E: validation result + prefund` 不能被理解为“一笔受风控约束的转账”，业务限额也不构成费用预算。
+
 ## 8. 风控规则配置流程
 
 1. `PolicyAdmin` 读取当前限额策略，按本次要改的范围选择入口：`queueAmountPolicyUpdate`（只改金额段）、`queueFrequencyPolicyUpdate`（只改频率段），或 `queueLimitPolicyUpdate`（金额段 + 频率段 + 启用开关的整体配置）。

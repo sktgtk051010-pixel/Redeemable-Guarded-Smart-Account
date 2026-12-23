@@ -125,6 +125,8 @@ function isGovernanceCall(address account, bytes calldata callData) external pur
 
 **单笔和计量单位**：ETH 使用 `address(0)` 作为 asset，金额为 wei；ERC-20 使用 token 合约地址作为 asset，金额为 token 最小单位原始整数，不读取 decimals、不做美元换算、不做四舍五入。单笔额度 `maxSingleAmount == 0` 表示该资产禁止外流，而不是无限额度。
 
+**网络费用不计量**：`validateUserOp` 按 ERC-4337 要求向 EntryPoint 支付 `missingAccountFunds`（prefund），该调用发生在 Hook 之前、不经过 RiskControlHook，也不进入三个策略，因此不计入 `spentInWindow` / `txCount`，也不受 denylist 与额度检查约束。所以“单笔/窗口额度”只描述业务转账，不构成费用预算：账户 ETH 不足时 UserOperation 在验证阶段即失败，与额度是否充足无关。
+
 **固定窗口**：AmountPolicy 为每个 `account + asset` 保存 `windowEnd`（当前窗口的到期时刻）和 `spentInWindow`；FrequencyPolicy 为每个 `account + asset` 保存独立的 `windowEnd` 和 `txCount`。`windowEnd == 0` 表示尚未开窗：下一笔检查按当次 `windowSeconds` 写入 `windowEnd = block.timestamp + windowSeconds` 并开始累计。当 `block.timestamp >= windowEnd` 时，下一笔交易以同样方式重新开窗并清零对应累计值。不使用滑动窗口，剩余额度不结转到下一个窗口。`windowSeconds` 是“下一个窗口的长度”：修改它不会移动已经确定的当前窗口终点，新长度从下一次开窗起生效。`maxTxCount == 0` 或 `maxWindowAmount == 0` 时，该资产禁止相应外流。
 
 **配置变更语义**：`queueAmountPolicyUpdate` / `queueFrequencyPolicyUpdate` / `queueLimitPolicyUpdate` 与 `executeLimitPolicyUpdate` 只覆盖各自声明段的配置字段（`maxSingleAmount`、`maxWindowAmount`、`maxTxCount`、`windowSeconds`，以及整体入口的 `enabled`），**不修改 `windowEnd`，也不清零 `spentInWindow` / `txCount`**。因此窗口中途调参后：新限额立即作用于仍在进行的窗口，可用额度等于“新上限 − 已用值”；若已用值已超过新上限，当前窗口内该资产的后续支出全部 fail-closed（`WindowAlreadyExceeded` / `WindowCountAlreadyExceeded`），直到窗口滚动。清空当前窗口必须由 PolicyAdmin 显式调用 `resetWindow(account, asset)`，该入口不受 `policyDelay` 约束并发出 `WindowReset(account, asset, resetAt)` 事件；这是唯一的“重开账本”入口，普通限额调整不产生该效果。

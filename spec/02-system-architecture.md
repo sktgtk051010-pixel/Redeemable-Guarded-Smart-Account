@@ -88,14 +88,15 @@ flowchart TB
 
 ## 4. 核心调用关系与保护入口
 
-| 入口 | 真实函数 | caller 约束 | 风控路径 |
-|---|---|---|---|
-| ERC-4337 验证 | `validateUserOp` | 仅 `entryPoint` | OwnerValidator 校验签名；不执行资产调用 |
-| 标准执行 | `execute` | EntryPoint、Owner 或账户自身 | `_executeWithRisk` → Hook → target call |
-| 可选 UserOp 执行 | `executeUserOp` | 仅 `entryPoint` | 解码 `execute` calldata 后进入同一 `_executeWithRisk` |
-| ERC-7579 Executor 入口 | `executeFromExecutor` | 仅已安装且未进入 Redeemed 的 Executor | Account 可经 Owner/self 安装 Executor；未授权、账户 self-call 或 Redeemed 状态立即失败；普通操作仍必须进入 Hook |
-| 普通治理 | `installModule`/`uninstallModule` | Owner 或账户自身 | self-call 只允许 Hook 白名单中的治理 selector；Hook 不能被卸载 |
-| 赎回治理 | `initiate/cancel/completeRedemption` | Owner 或账户自身；`mature` 可公开 | 状态机改变后由 Hook 读取紧凑赎回状态 `riskState` |
+| 入口 | 真实函数 | 授权主体 | 直接调用者（`msg.sender`） | 风控路径 |
+|---|---|---|---|---|
+| ERC-4337 验证 | `validateUserOp` | Owner（签名） | 仅 `entryPoint` | OwnerValidator 校验签名；不执行资产调用 |
+| 标准执行 | `execute` | Owner（UserOp 签名或 Owner 直调） | EntryPoint、Owner 或账户自身 | `_executeWithRisk` → Hook → target call |
+| 可选 UserOp 执行 | `executeUserOp` | Owner（签名） | 仅 `entryPoint` | 解码 `execute` calldata 后进入同一 `_executeWithRisk` |
+| ERC-7579 Executor 入口 | `executeFromExecutor` | Owner（安装 Executor 时授予） | 仅已安装且未进入 Redeemed 的 Executor | Account 可经 Owner/self 安装 Executor；未授权、账户 self-call 或 Redeemed 状态立即失败；普通操作仍必须进入 Hook |
+| 普通治理 | `installModule`/`uninstallModule` | Owner | Owner 或账户自身 | self-call 只允许 Hook 白名单中的治理 selector；Hook 不能被卸载 |
+| 赎回治理 | `initiate/cancel/completeRedemption` | Owner | Owner 或账户自身 | 状态机改变后由 Hook 读取紧凑赎回状态 `riskState` |
+| 赎回成熟 | `matureRedemption` | 无（仅校验到期时间） | 任意地址 | 只推进 Pending → Redeemable，不转移资产 |
 
 账户没有 fallback 资产执行入口，未知 selector 不能被转发。在风控生效期间（Active / RedemptionPending / Redeemable），资产调用只接受直接 ETH call 和已配置 ERC-20 `transfer(address,uint256)`；这里“已配置”指该账户在该资产上的金额与频率策略已启用，未启用资产在检查阶段以 `PolicyMissing` 失败。这是**策略期条件**，不是永久的资产准入：进入 Redeemed 后账户不再调用 Hook，策略层完全不参与，从未配置过的 ERC-20 也能转出，此时仍生效的只有 execution mode 白名单、单笔编码长度和 ERC-20 返回值形状三项约束。
 

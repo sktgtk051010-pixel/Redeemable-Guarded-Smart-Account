@@ -78,17 +78,30 @@ salt 派生为 `keccak256(abi.encode(owner, policyAdmin, redemptionDelay, policy
 
 ### 2.3 触发条件与状态变化
 
-| 操作 | 授权 | 成功时状态变化 | 失败条件 |
-| --- | --- | --- | --- |
-| `initialize` | 仅 Factory initializer | 写入 Owner、Validator、Hook、PolicyManager、PolicyAdmin 和延时 | 零地址、重复初始化、延时为零、模块类型不符或策略注册失败 |
-| `execute` | EntryPoint/账户内部授权 | 由 Hook 先校验，再执行目标调用 | 未授权 caller、不支持 mode、Hook/目标失败 |
-| `executeFromExecutor` | 已安装的 Executor | 仅允许非账户目标的普通资产操作；由 Hook 和 PolicyManager 校验 | 未安装、账户 self-call、账户已 Redeemed、mode/策略/目标失败 |
-| `installModule` | Owner 或账户自身 | 允许 Validator/Executor；Hook 只能是初始化时绑定的实例 | 类型不支持、重复安装（含“账户已有其它 Validator”）、替换受保护 Hook、回调失败 |
-| `uninstallModule` | Owner 或账户自身 | 可移除已安装的非受保护 Validator 或 Executor；移除当前 Validator 时 `_validator = address(0)` | Hook 永久受保护、模块不存在、回调失败 |
-| `initiateRedemption` | Owner | Active → Pending，记录 `redeemAfter` | 非 Active、延时溢出或时间参数非法 |
-| `cancelRedemption` | Owner | Pending → Active | 非 Pending 或已成熟 |
-| `matureRedemption` | 任意外部 caller | Pending → Redeemable（仅到期） | 未到期、非 Pending |
-| `completeRedemption` | Owner | 到期时先将 Pending 推进为 Redeemable，再转为 Redeemed | 未到期、已 Redeemed、Owner 无效 |
+| 操作 | 授权主体（谁的意思表示） | 直接调用者（`msg.sender`） | 成功时状态变化 | 失败条件 |
+| --- | --- | --- | --- | --- |
+| `initialize` | 部署方（Factory 在其 `createAccount` 内发起） | 仅 Factory（constructor 指定的 `initializer`） | 写入 Owner、Validator、Hook、PolicyManager、PolicyAdmin 和延时 | 零地址、重复初始化、延时为零、模块类型不符或策略注册失败 |
+| `execute` | Owner（UserOp 签名，或 Owner EOA 亲自调用） | EntryPoint / Owner / 账户自身 | 由 Hook 先校验，再执行目标调用 | 未授权 caller、不支持 mode、Hook/目标失败 |
+| `executeFromExecutor` | Owner（在安装该 Executor 时授予） | 仅已安装的 Executor | 仅允许非账户目标的普通资产操作；由 Hook 和 PolicyManager 校验 | 未安装、账户 self-call、账户已 Redeemed、mode/策略/目标失败 |
+| `installModule` | Owner | Owner / 账户自身 | 允许 Validator/Executor；Hook 只能是初始化时绑定的实例 | 类型不支持、重复安装（含“账户已有其它 Validator”）、替换受保护 Hook、回调失败 |
+| `uninstallModule` | Owner | Owner / 账户自身 | 可移除已安装的非受保护 Validator 或 Executor；移除当前 Validator 时 `_validator = address(0)` | Hook 永久受保护、模块不存在、回调失败 |
+| `initiateRedemption` | Owner | Owner / 账户自身 | Active → Pending，记录 `redeemAfter` | 非 Active、延时溢出或时间参数非法 |
+| `cancelRedemption` | Owner | Owner / 账户自身 | Pending → Active | 非 Pending 或已成熟 |
+| `matureRedemption` | 无（只校验到期时间） | **任意地址** | Pending → Redeemable（仅到期） | 未到期、非 Pending |
+| `completeRedemption` | Owner | Owner / 账户自身 | 到期时先将 Pending 推进为 Redeemable，再转为 Redeemed | 未到期、已 Redeemed、Owner 无效 |
+
+#### “授权主体”与“直接调用者”的区分
+
+上表两列不能混读：`msg.sender` 是代码实际接受的地址（`GuardedSmartAccount._isExecutionCaller`、`_redemptionAuthorized` 的判定结果），授权主体是这次操作背后谁的意思表示。`Owner` 授权可以通过两种路径落地：
+
+| 路径 | 调用链 | 落到函数时的 `msg.sender` |
+| --- | --- | --- |
+| A. Owner 直接调用 | Owner EOA → `initiateRedemption()` | `Owner` |
+| B. UserOp 经 EntryPoint | Owner 签名 → EntryPoint → `execute`（子调用 `target = 账户自身`、`value = 0`、`data = initiateRedemption()`）→ 账户自调用 | 账户自身 |
+
+路径 B 里 `msg.sender == 账户` 并不意味着账户能自作主张：意思表示来自被 `OwnerValidator` 校验过的 UserOp 签名，只是执行阶段由账户调用自己。Owner 也可以亲自调用 `execute` 并构造目标为账户自身的子调用，此时落到赎回函数时 `msg.sender` 同样是账户自身，但链上发起者是 Owner，可追溯。四个赎回 selector 与 `installModule`/`uninstallModule` 一起列在 `RiskControlHook` 的治理 self-call 白名单中，因此这两条 self-call 路径不会因“目标为账户自身”被策略层拦下；相反，白名单之外的账户自调用会被 `RiskControlHook` 以 `UnsupportedCallShape` 拒绝。
+
+`matureRedemption` 是唯一无需 Owner 意思表示的赎回操作：它只把 `Pending` 推到 `Redeemable`，不转移任何资产，真正转移仍需 Owner 的 `completeRedemption` 或后续执行，所以公开调用不构成权限放宽。另外，已安装的 Executor 不能触发这三项赎回：`executeFromExecutor` 走 `_validateExecutorExecutions`，目标为账户自身时直接 revert `ExecutorCannotCallAccount()`。
 
 #### Validator 切换顺序（不支持一步替换）
 

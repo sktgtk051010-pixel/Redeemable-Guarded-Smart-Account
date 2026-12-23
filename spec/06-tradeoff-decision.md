@@ -157,8 +157,8 @@
 - **背景**：账户初始化必须绑定 canonical Validator、Hook 和 PolicyManager，并避免部署后出现未初始化执行窗口。
 - **备选**：补充 `GuardedAccountFactory`；由外部部署器直接部署账户；使用第三方工厂并适配回调。
 - **采用**：`GuardedAccountFactory` 使用 CREATE2 部署 `GuardedSmartAccount`，constructor 固定 Factory 为 initializer，随后在同一交易调用 initialize。
-- **理由**：地址可预测、模块绑定集中、重复 salt 可检测，初始化和策略注册失败会整体回滚。
-- **限制**：Factory constructor 的 canonical 模块地址是部署信任边界；当前不支持 Factory 自身升级。
+- **理由**：模块绑定集中在 Factory constructor，初始化和策略注册失败会整体回滚；地址在固定字节码下可预测（`getAddress` 与 `createAccount` 共用同一派生）；同参数重复调用 `createAccount` 返回**已存在账户的地址**而不报错，属幂等语义；参数不同则得到不同 salt 和不同地址，会新建另一个账户而非报错。因此“重复 salt 可检测”具体指“同一地址返回值的回读校验”，不是“重复调用报错”。
+- **限制**：Factory constructor 的 canonical 模块地址是部署信任边界；当前不支持 Factory 自身升级。地址预测只在 `implementationBytecodeHash()` 不变时成立（源码或编译参数变化会改变 `creationCode`，从而改变全部预测地址）；`validatorData` 为空时的哈希取 `keccak256(abi.encode(owner))`，与空字节串哈希不同。`createAccount` 无调用者限制，第三方可用同一组参数代创建，结果仍是同一地址、同一 Owner。
 - **安全影响**：减少错误绑定和半初始化窗口，但必须在 Release Manifest 记录 Factory、模块地址和参数 hash。
 - **重新评估**：若需要批量部署、账户版本并存或升级迁移，新增 Factory 版本路由和独立迁移审计。
 

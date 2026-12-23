@@ -55,6 +55,27 @@ function isRiskBypassed() external view returns (bool);
 
 `initialize` 只能由 constructor 指定的 `initializer` 调用；`validatorData` 为空时由账户编码当前 Owner，非空时必须编码同一 Owner。当前 `GuardedAccountFactory` 通过 CREATE2 部署账户并作为 initializer，在同一交易完成初始化；账户和策略模块没有升级入口。
 
+### 2.4 工厂接口与账户地址的决定因素
+
+`getAddress` 与 `createAccount` 使用同一份输入派生 CREATE2 salt，地址由以下内容唯一决定：
+
+| 决定地址的输入 | 来源 |
+| --- | --- |
+| Factory 地址 | 部署产物 |
+| `owner`、`policyAdmin`、`redemptionDelay`、`policyDelay`、`validatorData`、`userNonce` | 调用参数，按 `abi.encode` 顺序进入 salt |
+| `keccak256(creationCode ++ abi.encode(entryPoint, factory))` | 账户字节码与构造参数；随源码和编译参数变化 |
+
+salt 派生为 `keccak256(abi.encode(owner, policyAdmin, redemptionDelay, policyDelay, validatorDataHash, userNonce))`，其中 `validatorDataHash` 在 `validatorData` 为空时取 `keccak256(abi.encode(owner))`，而不是空字节串哈希。因此“地址可预测”只在同一 `implementationBytecodeHash()` 下成立。
+
+| 场景 | 地址 | `createAccount` 行为 |
+| --- | --- | --- |
+| 完全相同的参数重试（客户端未收到回执） | 与首次相同 | 返回**已存在账户的地址**；不 revert、不发 `AccountCreated`、不重复注册、不改任何状态 |
+| 只改 `userNonce` | 不同 | 新建另一个账户并发出 `AccountCreated`；两个账户都有效，Owner 相同 |
+| 只改一个初始化参数 | 不同 | 新建另一个账户并发出 `AccountCreated`；不报“参数冲突” |
+| 预测地址上已有非本 Factory 账户的代码 | 相同 | `require` 失败：`Existing account configuration mismatch` |
+
+已存在账户的回读校验只覆盖 `owner`、`policyAdmin`、`redemptionDelay`、`policyDelay` 四项；`validatorData` 不在回读范围内，其一致性由 salt 保证。`createAccount` 不限制调用者，第三方可用同一组参数代创建，结果仍是同一地址和同一 Owner。
+
 ### 2.3 触发条件与状态变化
 
 | 操作 | 授权 | 成功时状态变化 | 失败条件 |
@@ -216,6 +237,16 @@ function cancelDenylistPolicyUpdate(address account, address target) external;
 - `AmountLimitPolicy` 只维护 raw-unit 单笔与窗口金额，并在每个执行上下文中原子更新窗口金额。
 - `FrequencyLimitPolicy` 只维护 raw-unit 固定窗口次数，并在每个执行上下文中原子更新次数。
 - 三个策略均只接受 PolicyManager 调用；Hook 不持有策略地址，只能作为该链路的起点，PolicyManager 的批量检查按 Denylist → Amount → Frequency 顺序执行，任一失败使整笔交易回滚。
+
+注册后的策略初值：
+
+| 字段 | 注册后初值 | 含义 |
+| --- | --- | --- |
+| `enabled`（金额、频率各一份） | `false` | 未启用的资产在检查阶段直接 `PolicyMissing` 失败，不是“额度为 0” |
+| `maxSingleAmount`、`maxWindowAmount`、`maxTxCount` | `0` | 未配置 |
+| `windowSeconds`、`windowEnd`、`spentInWindow`、`txCount` | `0` | 未开窗 |
+
+原生 ETH 转账的资产键是 `address(0)`。因此开户后 Owner 的第一笔转账默认被拒绝。放行只有一条路径：`queueLimitPolicyUpdate`——它是唯一能写 `enabled` 的入口，且同一个 `enabled` 值同时作用于金额与频率两条策略，不存在只启用其中一段的配置；用它一次性提交金额段、频率段并设 `enabled = true`，等待 `policyDelay` 后 `execute` 才生效。只调用 `queueAmountPolicyUpdate` 或 `queueFrequencyPolicyUpdate` 不改变 `enabled`，转账仍然失败。额度字段写成 0 表示“已启用但不允许任何支出”。
 
 ## 6. `AmountPolicy` 数据结构
 

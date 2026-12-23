@@ -231,6 +231,7 @@ contract MockERC1271Owner is IERC1271 {
     bytes32 private _validDigest;
     bytes32 private _validSignatureHash;
     bool private _valid;
+    bool private _revertOnValidate;
 
     /// @notice 配置本次测试允许通过的摘要和签名。
     /// @param digest 允许通过的摘要
@@ -240,6 +241,12 @@ contract MockERC1271Owner is IERC1271 {
         _validDigest = digest;
         _validSignatureHash = keccak256(signature);
         _valid = valid;
+    }
+
+    /// @notice 让 isValidSignature 直接 revert，模拟多签合约自身故障。
+    /// @param revertOnValidate 是否在验签时 revert
+    function setRevert(bool revertOnValidate) external {
+        _revertOnValidate = revertOnValidate;
     }
 
     /// @notice 模拟 ERC-1271 合约签名验证。
@@ -252,6 +259,7 @@ contract MockERC1271Owner is IERC1271 {
         override
         returns (bytes4 magicValue)
     {
+        require(!_revertOnValidate, "multisig unavailable");
         return _valid && hash == _validDigest && keccak256(signature) == _validSignatureHash ? MAGICVALUE : INVALID;
     }
 }

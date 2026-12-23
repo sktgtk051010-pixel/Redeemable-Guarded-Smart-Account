@@ -98,7 +98,7 @@ Date:
 
 - `AccountInitialization`: initializer caller、重复初始化、零地址/零延时、Validator/Hook module type、`validatorData` Owner 一致性和回调失败回滚。
 - `EntryPointBinding`: Account/Factory 拒绝零地址、EOA、非 canonical 合约；测试替身只能放置到项目锁定的 canonical 地址，不能放宽生产构造器校验。
-- `OwnerValidator`: 65 字节签名、`v/r/s` 边界、错误账户、错误 digest、共享 Validator 的账户隔离、无效签名返回 `SIG_VALIDATION_FAILED`，以及 Account 对 `validationData` 的原样透传；补充非零 packed validationData（含 validAfter/validUntil）的 Account/EntryPoint 集成边界。不在 Validator 中测试 nonce 写入，因为 nonce 由 EntryPoint 管理。
+- `OwnerValidator`: 65 字节签名、`v/r/s` 边界、错误账户、错误 digest、共享 Validator 的账户隔离、无效签名返回 `SIG_VALIDATION_FAILED`，以及 Account 对 `validationData` 的原样透传；补充非零 packed validationData（含 validAfter/validUntil）的 Account/EntryPoint 集成边界；合约 Owner 走 ERC-1271：magic 值通过、`0xffffffff` 失败、验签调用本身 revert 时降级为 `1`。不在 Validator 中测试 nonce 写入，因为 nonce 由 EntryPoint 管理。
 - `PolicyManagerConfig`: `AmountInput` / `FrequencyInput` 的零额度语义、`windowSeconds` 非零、单笔上限不大于窗口上限、pending 生效时间、取消和重复执行、配置段隔离（调整一条策略不覆盖另一条）、专用入口不改写 `enabled`、待生效配置不可被二次排队覆盖、窗口中途调参不清空计数、`resetWindow` 不受 `policyDelay` 约束并发出 `WindowReset`。
 - `DenylistPolicy`: 目标地址与资产地址分别 denylist，queue/execute/cancel 全部走 delay，同一 `(account, target)` 已有待生效项时再次排队 revert `PolicyUpdatePending`，未配置账户和非 PolicyAdmin 失败。
 - `RiskControlHookContext`: `preCheck` 返回的完整 account/caller/value/mode/executionCalldata/contextHash/bypassed 编码、`postCheck` 的 account 约束和 contextHash 重算，以及篡改上下文失败。
@@ -132,9 +132,9 @@ Date:
 | --- | --- |
 | `forge fmt --check` | 通过 |
 | `forge build` | 通过，Solidity `0.8.27`；无 Solidity 编译错误，仅有本机 Foundry signature cache 写入权限警告 |
-| `forge test --no-match-path 'test/fork/**'` | 151 passed、0 failed、0 skipped；包含 Handler 无静默 catch、赎回状态模型、三类 Batch 子调用回滚、Hook contextHash 篡改、Hook 自身恒失败下的赎回旁路、恶意 Token 回调和 UserOperation 执行失败测试；Invariant 输出的预期无效操作 revert 保留在 Foundry 统计中 |
+| `forge test --no-match-path 'test/fork/**'` | 152 passed、0 failed、0 skipped；包含 Handler 无静默 catch、赎回状态模型、三类 Batch 子调用回滚、Hook contextHash 篡改、Hook 自身恒失败下的赎回旁路、恶意 Token 回调和 UserOperation 执行失败测试；Invariant 输出的预期无效操作 revert 保留在 Foundry 统计中 |
 | `forge test --match-path 'test/fork/*.t.sol'` | 11 passed、0 failed、0 skipped；11 个用例真实连接 Mainnet Fork 并完成断言 |
-| `forge coverage --report summary --no-match-path 'test/fork/**'` | 151 passed、0 failed、0 skipped；全仓库汇总为 73.09% lines、71.00% statements、55.39% branches、83.15% functions；源码过滤后的 `src/` 加权总计为 98.01% lines、95.45% statements、77.93% branches、100% functions |
+| `forge coverage --report summary --no-match-path 'test/fork/**'` | 152 passed、0 failed、0 skipped；全仓库汇总为 73.31% lines、71.11% statements、55.94% branches、83.21% functions；源码过滤后的 `src/` 加权总计为 98.29% lines、95.58% statements、78.40% branches、100% functions |
 | `forge snapshot --check --no-match-path 'test/fork/**'` | 基线入库阶段通过；当前阶段 `.gas-snapshot` 未入库，CI 改为生成并上传 artifact，见 T-25。Gas snapshot 只作为性能回归基线，不改变功能和权限结论 |
 | Mainnet Fork，区块 `26630584` | 11 passed、0 failed、0 skipped；覆盖真实 EntryPoint、ERC-20、UserOperation、账户部署、赎回和风控路径；多账户与模块生命周期的重复 Fork 用例已移除 |
 | Sepolia `DeployAll` dry-run | 通过，chain id `11155111`，未使用 `--broadcast`，未产生真实链上部署 |

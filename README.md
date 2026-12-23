@@ -182,7 +182,7 @@ forge test --no-match-path 'test/fork/**'
 forge test --match-path 'test/fork/*.t.sol'
 ```
 
-最近一次本地回归记录为 2026-12-23：`forge fmt --check`、`forge build` 与非 Fork 回归均通过；非 Fork 为 151 passed、0 failed、0 skipped（37 个 suite）。Fork 测试文件已不随版本库提供，回归口径以非 Fork 为准。覆盖率必须按下方“主源码口径”读取，不能把脚本、测试夹具和 Mock 纳入主源码指标。
+最近一次本地回归记录为 2026-12-23：`forge fmt --check`、`forge build` 与非 Fork 回归均通过；非 Fork 为 152 passed、0 failed、0 skipped（37 个 suite）。Fork 测试文件已不随版本库提供，回归口径以非 Fork 为准。覆盖率必须按下方“主源码口径”读取，不能把脚本、测试夹具和 Mock 纳入主源码指标。
 
 ## 当前边界
 
@@ -243,7 +243,7 @@ $ forge coverage --report summary --no-match-path 'test/fork/**' --no-match-cove
 - `--no-match-path 'test/fork/**'`：不运行需要外部 RPC 的 Fork 测试。
 - `--no-match-coverage '^(script/|test/)'`：只隐藏覆盖率报告中的脚本和测试文件，保留测试对它们依赖的执行过程。
 
-项目发布时使用 `src/` 主源码覆盖率作为正式指标，并保留完整仓库汇总作为附录诊断信息。不能平均各合约的百分比；应按 Foundry 输出的“已覆盖数量/总数量”加权计算。最近一次非 Fork 运行的 `src/` 主源码口径为：Lines `688/702 = 98.01%`、Statements `756/792 = 95.45%`、Branches `166/213 = 77.93%`、Functions `154/154 = 100.00%`。这些数字描述代码执行情况，不等于安全审计或不变量覆盖证明。
+项目发布时使用 `src/` 主源码覆盖率作为正式指标，并保留完整仓库汇总作为附录诊断信息。不能平均各合约的百分比；应按 Foundry 输出的“已覆盖数量/总数量”加权计算。最近一次非 Fork 运行的 `src/` 主源码口径为：Lines `690/702 = 98.29%`、Statements `757/792 = 95.58%`、Branches `167/213 = 78.40%`、Functions `154/154 = 100.00%`。这些数字描述代码执行情况，不等于安全审计或不变量覆盖证明。
 
 ### Fork 测试
 
@@ -347,8 +347,8 @@ forge script script/deploy/DeployAll.s.sol:DeployAll --rpc-url sepolia -vvvv
 | `src/policies/PolicyManager.sol` | 99.16% (118/119) | 95.54% (107/112) | 85.00% (34/40) | 100.00% (27/27) |
 | `src/redemption/RedemptionManager.sol` | 100.00% (42/42) | 94.44% (34/36) | 87.50% (14/16) | 100.00% (11/11) |
 | `src/redemption/RedemptionTimelock.sol` | 100.00% (7/7) | 100.00% (9/9) | 100.00% (2/2) | 100.00% (2/2) |
-| `src/validators/OwnerValidator.sol` | 95.12% (39/41) | 98.08% (51/52) | 92.31% (12/13) | 100.00% (9/9) |
-| **`src/` 主源码合计（按覆盖数量加权）** | **98.01% (688/702)** | **95.45% (756/792)** | **77.93% (166/213)** | **100.00% (154/154)** |
+| `src/validators/OwnerValidator.sol` | 100.00% (41/41) | 100.00% (52/52) | 100.00% (13/13) | 100.00% (9/9) |
+| **`src/` 主源码合计（按覆盖数量加权）** | **98.29% (690/702)** | **95.58% (757/792)** | **78.40% (167/213)** | **100.00% (154/154)** |
 
 上表的逐合约数据来自 `forge coverage` 的 `src/` 行；最下面的 `src/` 合计不是各行百分比的平均值，而是将所有主源码合约的“已覆盖数量”和“总数量”分别相加后计算。完整 `forge coverage` 汇总还会把 `script/`、`test/fixtures/`、`test/handlers/` 和 `test/mocks/` 纳入报告分母，这些文件不是发布的主合约，且很多脚本不会在普通测试中执行，因此会拉低全仓库数字。正式发布记录应同时保留完整原始输出，但以本表的 `src/` 主源码口径作为主合约覆盖率指标。
 

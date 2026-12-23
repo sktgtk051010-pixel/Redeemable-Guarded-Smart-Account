@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | `GuardedSmartAccount` | EntryPoint 入口、ERC-7579 执行、模块注册、Owner 治理、赎回状态 | 不自行解释签名，不保存策略运行状态 |
 | `GuardedAccountFactory` | CREATE2 部署、canonical EntryPoint/模块绑定和原子初始化 | 不参与已部署账户的日常资产执行 |
-| `OwnerValidator` | 校验 Owner 对 UserOperation 的签名并提供 ERC-1271 查询 | 不执行资产转移，不安装/卸载模块 |
+| `OwnerValidator` | 校验 Owner 对 `userOpHash` 的签名：EOA 用本地 `ecrecover`，合约 Owner 静态调用其 `IERC1271.isValidSignature(userOpHash, signature)`，仅 `0x1626ba7e` 算通过（revert 或其他值降级为 `validationData = 1`）；对外另提供账户级 ERC-1271 查询 | 不执行资产转移，不安装/卸载模块 |
 | `RiskControlHook` | 解析 canonical 执行上下文、治理 selector 白名单、赎回旁路和策略调用 | 不拥有账户资产，不修改 Owner，不安装/卸载模块 |
 | `PolicyManager` | 固定策略编排、账户注册、策略配置延迟和策略状态查询 | 不执行账户资产调用，不改变赎回状态 |
 | `DenylistPolicy` / `AmountLimitPolicy` / `FrequencyLimitPolicy` | 分别处理 denylist、金额和固定窗口次数 | 不拥有账户治理权，只接受 PolicyManager 调用 |

@@ -47,7 +47,14 @@
 
 初始化任一步骤失败，整个创建交易回滚，不会留下一个可正常使用但没有启用风控的账户。
 
-生产配置建议将 Owner 与 PolicyAdmin 分开，并分别设置为独立多签地址：Owner 负责签名执行、模块治理和赎回，PolicyAdmin 只负责延迟策略变更。当前项目不实现多签本身；Owner 使用多签合约时，需确认该合约提供兼容 ERC-1271 的签名验证，PolicyAdmin 多签则需能够直接调用 PolicyManager 的配置接口。测试或 dry-run 中可以使用普通地址，但不能把默认同地址配置当作生产权限模型。
+生产配置建议将 Owner 与 PolicyAdmin 分开，并分别设置为独立多签地址：Owner 负责签名执行、模块治理和赎回，PolicyAdmin 只负责延迟策略变更。当前项目不实现多签本身；测试或 dry-run 中可以使用普通地址，但不能把默认同地址配置当作生产权限模型。
+
+多签接入有两种方式，能力不同，别混为一谈：
+
+- **多签作为 Owner 提交 UserOperation**：本版支持。账户会把 `userOpHash` 转给 OwnerValidator，Owner 是合约时再静态调用该多签合约的 `isValidSignature(userOpHash, signature)`，只有返回 `0x1626ba7e` 才算通过，返回其他值或调用出错都按"签名无效"处理。两个前置条件：① 该多签必须能对**任意 32 字节摘要**签名，多数多签钱包的常规交易签名只认自己的 EIP-712 结构，直接用会验不过；② `userOpHash` 里含 nonce 与 gas 字段，**每一笔都要重新签**（或事先在链上批准该 hash），不能一次签名反复使用。
+- **多签直接调用账户**（多签地址本身就是调用者）：不需要 ERC-1271。转账、模块治理和赎回四函数都按"调用者是否等于 Owner"判定，多签用一次普通合约调用即可，但路径是 `msg.sender == Owner`，不是 UserOperation。
+
+PolicyAdmin 若也用多签，只需该多签能直接调用 PolicyManager 的配置接口，同样不涉及 ERC-1271。
 
 ## 5. 如何发送交易？
 

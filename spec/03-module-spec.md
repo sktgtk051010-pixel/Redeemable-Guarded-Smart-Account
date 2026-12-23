@@ -91,6 +91,19 @@ ModuleUninstalled(moduleTypeId, module)
 
 失败条件：`userOp.sender` 不是当前账户、账户没有正确安装该 Validator，或发生无法继续验证的结构性错误。签名有效时 OwnerValidator 返回 `0`；签名不匹配时返回 ERC-4337 `SIG_VALIDATION_FAILED`（`1`），由 EntryPoint v0.7 解释并拒绝 UserOperation；签名长度/编码错误仍可由 Validator 直接 revert。nonce 唯一性由 ERC-4337 EntryPoint 负责；测试必须覆盖无效签名、错误账户和 EntryPoint nonce 重放。Account 将 Validator 返回的 `validationData` 原样返回给 EntryPoint v0.7，不在 Account 层把所有非零值统一解释为失败。
 
+### 3.1 Owner 为合约（多签）时的验证方向
+
+Owner 地址在 `onInstall` 时按 32 字节 ABI 编码写入，本版没有更换 Owner 的接口。验证时按 Owner 是否有代码分两条路径：
+
+| 环节 | 调用者 → 被调用者 | 通过条件 |
+| --- | --- | --- |
+| 1 | EntryPoint → `GuardedSmartAccount.validateUserOp` | caller 必须是已绑定的 canonical EntryPoint v0.7 |
+| 2 | 账户 → `OwnerValidator.validateUserOp` | `userOp.sender == msg.sender`，且 Owner 已初始化 |
+| 3a | Validator 本地 `ecrecover`（Owner 为 EOA） | 65 字节、`v ∈ {27,28}`、`s` 不超高半阶，恢复地址等于 Owner |
+| 3b | Validator → 多签合约 `IERC1271(owner).isValidSignature(userOpHash, signature)`（Owner 为合约） | 返回 `0x1626ba7e`；返回其他值或调用 revert 均视为无效签名 |
+
+方向必须说清：**是多签 Owner 被问，不是账户被问**。账户自身对外提供的 ERC-1271 查询（`isValidSignature(account, hash, signature)`）是另一条独立能力，方向相反，与 UserOperation 验证无关。多签路径的失败一律降级为 `validationData = 1`（`try/catch` 吞掉 revert），不会让 `handleOps` 因验证阶段抛错而整体回滚。多签合约必须能对任意 32 字节摘要返回 magic value；由于 `userOpHash` 含 `nonce` 和 gas 字段，每一笔 UserOperation 都需要重新签名或预先在链上批准该 hash。
+
 ## 4. `RiskControlHook`（模块类型 4）
 
 ### 4.1 职责与权限

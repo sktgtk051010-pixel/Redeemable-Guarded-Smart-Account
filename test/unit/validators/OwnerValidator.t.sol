@@ -108,6 +108,26 @@ contract OwnerValidatorTest is Test {
         assertEq(validator.validateUserOp(userOp, digest), 1);
     }
 
+    // 测试合约 Owner 的 ERC-1271 验签本身 revert 时，只降级为无效签名而不向外抛出
+    function test_ContractOwnerERC1271RevertBecomesInvalidSignature() public {
+        MockERC1271Owner contractOwner = new MockERC1271Owner();
+        bytes32 digest = keccak256("erc1271-revert");
+        bytes memory signature = hex"010203";
+
+        vm.prank(account);
+        validator.onInstall(abi.encode(address(contractOwner)));
+        contractOwner.configure(digest, signature, true);
+        contractOwner.setRevert(true);
+
+        assertEq(validator.isValidSignature(account, digest, signature), bytes4(0xffffffff));
+
+        PackedUserOperation memory userOp;
+        userOp.sender = account;
+        userOp.signature = signature;
+        vm.prank(account);
+        assertEq(validator.validateUserOp(userOp, digest), 1);
+    }
+
     // 测试无效 UserOperation 或签名验证结果
     function test_InvalidUserOperationOrSignatureValidationData() public {
         vm.prank(account);

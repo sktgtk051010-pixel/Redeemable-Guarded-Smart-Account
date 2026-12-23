@@ -70,7 +70,7 @@ flowchart TB
 1. 部署 `OwnerValidator`、`RiskControlHook` 和 `PolicyManager`；`PolicyManager` 构造函数部署三个独立策略并固定其 PolicyManager 权限。
 2. 部署 `GuardedAccountFactory(entryPoint, validator, riskHook, policyManager)`，Factory 成为新账户 constructor 的唯一 `initializer`。
 3. Factory 使用 CREATE2 部署 `GuardedSmartAccount(entryPoint, factory)`，随后在同一交易中调用 `initialize(owner, policyAdmin, validator, riskHook, policyManager, redemptionDelay, policyDelay, validatorData)`。
-4. Account 先建立自身和赎回状态，再调用 Validator `onInstall` 与 Hook `onInstall`；Hook 注册账户到 PolicyManager，PolicyManager 再初始化三个策略。
+4. Account 先建立自身和赎回状态，再调用 Validator `onInstall` 与 Hook `onInstall`；Hook 注册账户到 PolicyManager，PolicyManager 再向三个策略登记该账户。登记只建立空账本（两个限额策略的 `enabled` 均为 `false`，限额与窗口计数均为 0），**不写入任何默认限额**；因此新账户在任何资产上的第一次转账都会被 `PolicyMissing` 拒绝，直到 PolicyAdmin 通过整体入口配置并等待 `policyDelay` 生效。
 5. 任一初始化回调、策略注册或参数校验失败，整个 CREATE2/初始化交易回滚，不产生可用但未保护的账户。
 
 ### 3.2 权限与状态所有权

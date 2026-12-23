@@ -50,7 +50,7 @@ Date:
 
 | 编号 | 类型 | 前置条件 | 操作 | 预期结果 | 不变量 | 优先级 | 结果 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| T-01 | 单元/集成 | Active，ETH policy 已配置 | 通过 Account canonical single call 转 ETH | Hook 通过，目标收到 ETH，计数更新 | INV-01/03 | P0 | 已验证 |
+| T-01 | 单元/集成 | Active；`address(0)` 的金额与频率策略均已 `enabled = true` 且配置已生效 | 通过 Account canonical single call 转 ETH | Hook 通过，目标收到 ETH，计数更新 | INV-01/03 | P0 | 已验证 |
 | T-02 | UserOp E2E | 本地 `MockEntryPoint`、本账户和有效 Owner 签名 | `handleOps` 执行受支持 ETH 转账 | 验证和 Hook 均通过，UserOp 成功 | INV-01 | P0 | 本地替身链路和真实 EntryPoint Fork 均已验证 |
 | T-03 | 失败路径 | Active | 发送 delegatecall mode | 在目标调用前 revert `UnsupportedExecutionMode` | INV-12 | P0 | 已验证 |
 | T-04 | 失败路径 | Active | 发送 staticcall、try-mode 或未知 mode | revert，不改变规则/计数 | INV-12 | P0 | 已验证 |
@@ -85,6 +85,7 @@ Date:
 | T-30 | 待生效唯一性 | 同一 account+asset 已有一条 pending 配置 | 再次用三个任意入口排队；先 `cancelLimitPolicyUpdate` 后再排队 | 重复排队 revert `PolicyUpdatePending`；取消后可正常排队且只有最后一条生效 | INV-10 | P1 | 已验证 |
 | T-31 | Hook 自身不可用 | 绑定“恒 revert Hook”的账户 | Active 阶段执行；走完赎回时间锁后再次执行；Redeemed 后调用 Executor | Active 阶段 revert `HookUnavailable`（证明 Hook 在关键路径）；Redeemed 后转账成功、`riskHook()` 保持原值；Executor 仍 `ExecutorDisabledAfterRedemption` | INV-01/08/09 | P0 | 已验证 |
 | T-32 | 名单队列唯一性 | 同一 `account + target` 已有一条待生效名单决定 | 再次排队相反值；另一目标排队；`cancel` 后重新排队并执行 | 重复排队 revert `PolicyUpdatePending` 且原项不变；不同目标互不影响；取消后新值按新的 `effectiveAt` 生效 | INV-10 | P1 | 已验证 |
+| T-35 | 集成/开户初值 | 刚完成 `createAccount` 与初始化的账户，余额充足，PolicyAdmin 尚未配置 | 首笔小额 ETH 转账；排队整体配置但未到期再转一次；`execute` 生效后再转一次；另测只排 `queueAmountPolicyUpdate` 并生效后转一次 | 第一次 revert `PolicyMissing(address(0))` 且计数不变；未到期那次仍 `PolicyMissing`；生效后那次成功并开窗计数；只排金额段时仍 `PolicyMissing` | INV-01/10 | P0 | 未执行：现有 `PolicyMissing` 断言只在策略单元测试内，账户级缺少开户初值用例 |
 
 ## 6. 单元测试细分
 

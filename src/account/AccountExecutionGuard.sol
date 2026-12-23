@@ -69,6 +69,8 @@ abstract contract AccountExecutionGuard {
 
         Execution[] memory executions = ExecutionDecoder.decodeMemory(mode, executionCalldata);
         if (fromExecutor) _validateExecutorExecutions(executions);
+        // 形状准入始终执行：Redeemed 只跳过 Hook 与策略，不跳过"账户支持哪些调用形状"。
+        ExecutionDecoder.requireAdmissible(address(this), executions);
         returnData = new bytes[](executions.length);
 
         for (uint256 i; i < executions.length; ++i) {

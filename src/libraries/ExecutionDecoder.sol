@@ -219,6 +219,26 @@ library ExecutionDecoder {
     }
 
     /**
+     * @notice 校验执行列表中的每一项是否属于账户允许的调用形状。
+     * @dev 这是账户准入判断，与 Risk Hook 是否被调用无关：
+     *      治理 self-call 走白名单，其余元素必须满足 `requireSupportedShape`。
+     *      策略检查（denylist、金额、频次）不在这里，由 Hook 与 PolicyManager 负责。
+     * @param account 智能账户地址
+     * @param executions 待校验的执行列表
+     */
+    function requireAdmissible(address account, Execution[] memory executions) internal pure {
+        for (uint256 i; i < executions.length; ++i) {
+            if (executions[i].target == account) {
+                if (!isGovernanceExecution(account, executions[i])) {
+                    revert UnsupportedCallShape(selectorMemory(executions[i].callData));
+                }
+                continue;
+            }
+            requireSupportedShape(executions[i]);
+        }
+    }
+
+    /**
      * @notice 将一笔执行转换为风险策略使用的上下文。
      * @param account 智能账户地址
      * @param caller 发起账户执行的调用者

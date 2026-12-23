@@ -215,7 +215,7 @@ function cancelDenylistPolicyUpdate(address account, address target) external;
 - `DenylistPolicy` 只维护账户/目标 denylist，并检查 target、asset 和 recipient。
 - `AmountLimitPolicy` 只维护 raw-unit 单笔与窗口金额，并在每个执行上下文中原子更新窗口金额。
 - `FrequencyLimitPolicy` 只维护 raw-unit 固定窗口次数，并在每个执行上下文中原子更新次数。
-- 三个策略均只接受 PolicyManager 调用；PolicyManager 的批量检查按 Denylist → Amount → Frequency 顺序执行，任一失败使整笔交易回滚。
+- 三个策略均只接受 PolicyManager 调用；Hook 不持有策略地址，只能作为该链路的起点，PolicyManager 的批量检查按 Denylist → Amount → Frequency 顺序执行，任一失败使整笔交易回滚。
 
 ## 6. `AmountPolicy` 数据结构
 

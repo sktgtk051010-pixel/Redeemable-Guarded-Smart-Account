@@ -8,17 +8,21 @@
 
 `GuardedSmartAccount`、`RiskControlHook`、`PolicyManager`、三个策略合约和 `OwnerValidator` 是独立合约，各自拥有独立 EVM storage；Factory 保存 immutable 的 EntryPoint、Validator、Hook 和 PolicyManager 绑定。共享模块以账户地址作为 mapping 一级 key；不能把独立合约的天然隔离错误描述成命名空间能力。
 
-| 合约 | 状态所有权 | 允许写入者 |
-| --- | --- | --- |
-| Account | `_owner`、`_policyAdmin`、绑定模块、`_initialized`、`_installed` | Factory initializer、Owner/self 模块治理 |
-| Redemption | `_redemptionDelay`、`_redeemAfter`、`_redemptionState` | Account 内部 Owner/self 状态机与公开 mature |
-| RiskControlHook | `mapping(account => HookAccountConfig)` | Account 调用 `onInstall`；Hook 只读 Account 赎回状态 |
-| PolicyManager | 策略地址、账户配置、pending policy/denylist mappings | Hook 注册、PolicyAdmin 延迟配置、Hook 检查入口 |
-| DenylistPolicy | `mapping(account => mapping(target => denied))` | 仅 PolicyManager |
-| AmountLimitPolicy | `mapping(account => mapping(asset => AmountPolicy))` | PolicyManager 和 Hook 计量入口 |
-| FrequencyLimitPolicy | `mapping(account => mapping(asset => FrequencyPolicy))` | PolicyManager 和 Hook 计量入口 |
-| OwnerValidator | `mapping(account => owner)` | 账户作为 `msg.sender` 调用 `onInstall/onUninstall`；验证函数只读 |
-| EntryPoint | 其自身 nonce、存款和验证状态 | EntryPoint 代码自身；本项目只绑定 canonical v0.7 地址 |
+“谁触发写入”描述业务上的调用链起点，“合约允许的直接写入者”只指目标合约在状态写入入口用 `msg.sender` 校验的那个地址。二者不同：Hook 是金额与频次计量的触发者，但策略合约的直接调用者只有 PolicyManager。
+
+| 合约 | 状态所有权 | 谁触发写入（调用链） | 合约允许的直接写入者（`msg.sender` 校验） |
+| --- | --- | --- | --- |
+| Account | `_owner`、`_policyAdmin`、绑定模块、`_initialized`、`_installed` | Factory initializer 初始化；Owner/self 走模块治理 | `initializer`（仅 `initialize`）；Owner 或 self（治理入口） |
+| Redemption | `_redemptionDelay`、`_redeemAfter`、`_redemptionState` | Owner/self 推进状态机；`matureRedemption` 为公开入口 | Owner 或 self（`onlyRedemptionController`）；`matureRedemption` 无 caller 限制，但只能把 `Pending` 推进为 `Redeemable` |
+| RiskControlHook | `mapping(account => HookAccountConfig)` | Account 在初始化时调用 `onInstall` | 仅已初始化账户自身；`preCheck`/`postCheck` 对绑定只读，并只读 Account 赎回状态 |
+| PolicyManager | 策略地址、账户配置、pending policy/denylist mappings | Hook 触发 `checkBatch`；PolicyAdmin 触发 queue/execute/cancel | 仅 `trustedHook`（注册与检查入口）；对应账户的 PolicyAdmin（配置入口） |
+| DenylistPolicy | `mapping(account => mapping(target => denied))` | Account → Hook → PolicyManager → DenylistPolicy | 仅 PolicyManager |
+| AmountLimitPolicy | `mapping(account => mapping(asset => AmountPolicy))` | Account → Hook → PolicyManager → AmountLimitPolicy | 仅 PolicyManager（`onlyPolicyManager`）；Hook 不持有策略地址 |
+| FrequencyLimitPolicy | `mapping(account => mapping(asset => FrequencyPolicy))` | 同上 | 仅 PolicyManager（`onlyPolicyManager`）；Hook 不持有策略地址 |
+| OwnerValidator | `mapping(account => owner)` | Account 调用 `onInstall/onUninstall`；验证函数只读 | 账户作为 `msg.sender` 调用 `onInstall/onUninstall`；验证函数只读 |
+| EntryPoint | 其自身 nonce、存款和验证状态 | 本项目只读绑定 | EntryPoint 代码自身；本项目只绑定 canonical v0.7 地址 |
+
+**Hook 不是策略的直接调用者**：`RiskControlHook` 只保存 PolicyManager 地址，没有保存任何策略地址；计量请求必须经 `PolicyManager.checkBatch` 转发，三个策略看到的 `msg.sender` 恒为 PolicyManager。因此任何“Hook 直接调用策略”的权限测试都应断言 `OnlyPolicyManager` revert，而不是成功。
 
 ## 3. 普通 storage 与跨账户隔离
 
@@ -34,7 +38,7 @@
 | Redemption | redemptionDelay | redemptionState、redeemAfter | Account 内部状态机推进 |
 | RiskControlHook | account → PolicyManager 绑定 | hookData context | Account `onInstall` 写入；pre/post check 只读绑定 |
 | PolicyManager | 策略地址、policyAdmin、policyDelay、active account registry | pending policy/denylist 与 effectiveAt | PolicyAdmin 排队/到期执行/取消；Hook 检查入口触发策略状态写入 |
-| Amount/Frequency Policy | active `AmountInput` / `FrequencyInput` 字段（含 `windowSeconds`）与 `enabled`（仅整体入口可写） | windowEnd、spentInWindow/txCount | PolicyManager 到期配置只改本次声明的策略段；开窗与 `resetWindow` 改写窗口状态；待生效队列按段标记、禁止二次排队覆盖；Hook 链路顺序更新 |
+| Amount/Frequency Policy | active `AmountInput` / `FrequencyInput` 字段（含 `windowSeconds`）与 `enabled`（仅整体入口可写） | windowEnd、spentInWindow/txCount | PolicyManager 到期配置只改本次声明的策略段；开窗与 `resetWindow` 改写窗口状态；待生效队列按段标记、禁止二次排队覆盖；计量由 Hook 仅经 PolicyManager 触发，Hook 不直接写策略状态 |
 | DenylistPolicy | 账户/目标 denylist | 无计数 | PolicyManager 到期配置 |
 | OwnerValidator | `owners[account]` | 无运行时计数 | Account `onInstall/onUninstall` 写入/删除 |
 

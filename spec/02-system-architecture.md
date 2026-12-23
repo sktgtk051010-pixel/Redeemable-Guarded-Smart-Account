@@ -97,7 +97,7 @@ flowchart TB
 | 普通治理 | `installModule`/`uninstallModule` | Owner 或账户自身 | self-call 只允许 Hook 白名单中的治理 selector；Hook 不能被卸载 |
 | 赎回治理 | `initiate/cancel/completeRedemption` | Owner 或账户自身；`mature` 可公开 | 状态机改变后由 Hook 读取紧凑赎回状态 `riskState` |
 
-账户没有 fallback 资产执行入口，未知 selector 不能被转发。资产调用仅支持直接 ETH call 和已配置 ERC-20 `transfer(address,uint256)`。
+账户没有 fallback 资产执行入口，未知 selector 不能被转发。在风控生效期间（Active / RedemptionPending / Redeemable），资产调用只接受直接 ETH call 和已配置 ERC-20 `transfer(address,uint256)`；这里“已配置”指该账户在该资产上的金额与频率策略已启用，未启用资产在检查阶段以 `PolicyMissing` 失败。这是**策略期条件**，不是永久的资产准入：进入 Redeemed 后账户不再调用 Hook，策略层完全不参与，从未配置过的 ERC-20 也能转出，此时仍生效的只有 execution mode 白名单、单笔编码长度和 ERC-20 返回值形状三项约束。
 
 ## 5. 结构图
 
@@ -168,7 +168,7 @@ sequenceDiagram
 
 - single call + revert-on-error；
 - batch call + revert-on-error；
-- 每个子调用为直接 ETH 转账，或指向已配置 token 的 `transfer(address,uint256)`。
+- 每个子调用为直接 ETH 转账，或指向已配置 token 的 `transfer(address,uint256)`（该判定只在调用 Hook 的阶段执行；Redeemed 后账户不调用 Hook，因此不适用于已赎回账户）。
 
 以下调用在 `preCheck` 阶段失败：staticcall、delegatecall、try-mode、未知 mode、未知 selector、`transferFrom`、任意聚合器/回调 token、未配置 token、非白名单账户自调用和不满足 denylist/额度/窗口的调用。账户自身的 `initiate/cancel/mature/completeRedemption`、`installModule` 和 `uninstallModule` selector 可以作为治理 self-call 进入账户自己的权限检查；这不等同于允许任意 self-call。当前批量执行是 fail-on-error，Hook 按子调用顺序检查并更新计数，任何后续失败都会使整个交易和前置状态回滚，`postCheck` 不承担部分成功补偿。
 
@@ -183,7 +183,7 @@ sequenceDiagram
 3. 等待期结束后，`executeLimitPolicyUpdate` 只对已声明的段调用对应 setter 并发出事件。该步骤只覆盖配置字段，**不清空 `spentInWindow` / `txCount`，也不移动当前窗口的 `windowEnd`**：新限额立即作用于仍在进行的窗口，`windowSeconds` 的新值从下一个窗口起生效。未声明的段完全不被读取或改写，因此调整金额不会覆盖频率配置，也不会改写两条策略的 `enabled`。
 4. 错误或不再需要的 pending 更新可由 PolicyAdmin 取消；取消不改变当前生效策略。
 5. 需要清空当前窗口（重开账本）时，PolicyAdmin 显式调用 `resetWindow(account, asset)`；该入口不受 `policyDelay` 约束，发出 `WindowReset(account, asset, resetAt)`，是唯一能把窗口累计值归零的配置路径。
-6. `Redeemed` 后 RiskControlHook 逻辑旁路；策略配置接口仍可查询/更新，但不再产生受保护资产约束，配置变更不能被表述为继续提供风控。
+6. `Redeemed` 后 RiskControlHook 逻辑旁路；策略配置接口仍可查询/更新，但不再产生受保护资产约束，配置变更不能被表述为继续提供风控。因此“已配置资产”是策略期条件而非永久准入：Redeemed 后未配置资产同样可以转出，配置变更与准入结论都只对风控生效期成立。
 
 策略变更不会直接改变 Owner、模块注册表或赎回状态。推荐部署中 Owner 与 PolicyAdmin 使用不同地址，并分别交由独立多签控制；本项目只接收这两个地址并执行权限隔离，不内置多签合约。若二者相同，必须在部署清单中标记为弱化信任配置。
 

@@ -29,7 +29,10 @@ contract RedemptionInvariantTest is CanonicalEntryPointFixture {
         targetContract(address(handler));
     }
 
-    // 测试不变量：赎回状态始终匹配 Handler 记录的合法状态机结果
+    // 模型一致性检查：Handler 记录的状态镜像必须与账户实际状态一致，用于发现“调用成功但状态写错值”、
+    // 状态与 isRiskBypassed() 脱钩一类的内部错误。
+    // 不在本断言范围：Active→Redeemable、Redeemed→Active、到期前完成、完成后取消等非法边，
+    // 由 test/unit/redemption/RedemptionManager.t.sol 的确定性用例覆盖。
     function invariant_RedemptionStateMatchesHandlerModel() public view {
         uint8 state = handler.account().riskState();
         assertLe(state, 3);

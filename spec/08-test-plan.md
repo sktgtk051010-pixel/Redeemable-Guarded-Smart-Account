@@ -131,6 +131,12 @@ denylist 用例必须写清“拉黑的是哪一个字段”：ERC-20 转账中 
 - `StorageIsolation`: 部署两个账户，验证账户字段、共享 Validator/Hook/PolicyManager/策略 mapping 和赎回状态互不串读；扫描源码确认没有自定义 storage slot、ERC-7201 注释或 project-authored assembly。
 - `ShapeAdmission`: 形状准入在账户侧无条件执行。赎回后 `approve`、`transferFrom`、任意自定义 selector、`target == address(0)`、空 calldata 零值、`transfer(R, 0)`、非治理 self-call 全部按形状拒绝；ETH 与已配置 ERC-20 `transfer`、治理 self-call（`installModule`）以及“治理 + transfer”的批内混合仍放行；Active 账户上同一组输入给出相同错误类型，证明准入不随赎回改变。
 
+### 6.1 不变式的证明边界
+
+- `invariant_RedemptionStateMatchesHandlerModel`：证明“Handler 记录的状态镜像 == 账户实际状态”且状态与 `isRiskBypassed()` 始终挂钩，用于发现“调用成功但状态写错值”、状态与旁路标志脱钩这类内部错误；非法边（Active→Redeemable、Redeemed→Active、到期前完成、完成后取消）由本节 `RedemptionStateMachine` 与 `test/unit/redemption/RedemptionManager.t.sol` 的确定性用例证明，不由该不变式承担。
+- `invariant_PolicyCountersNeverExceedConfiguredWindow`：证明窗口累计不超过配置上限、`spentInWindow ≤ maxSingleAmount × txCount`、零笔数必然零累计；每笔累加正确性、批量次数、失败回滚、调参不重置窗口、到期重开窗由本节 `WindowCounter`、`AmountLimitPolicy`、`FrequencyLimitPolicy` 及 `PolicyEngineIntegration` 的确定性用例证明。
+- `invariant_ProtectedHookRemainsInstalled`：证明在包含 `tryUninstallHook`/`tryReplaceHook`/`tryInstallSecondValidator` 三类对抗性尝试的随机序列下 Hook 始终在装；拒绝原因由 `test/security/ModuleUninstallBypass.t.sol` 的确定性用例固定。
+
 ## 7. 不变量与用例映射
 
 | 不变量 | 直接用例 | 还需的集成证据 |

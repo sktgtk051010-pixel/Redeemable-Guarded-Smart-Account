@@ -31,11 +31,17 @@ contract RiskControlInvariantTest is CanonicalEntryPointFixture {
         targetContract(address(handler));
     }
 
-    // 测试不变量：策略计数不会超过配置窗口
+    // 上限守卫 + 金额/次数同步累加检查。
+    // 不在本断言范围：每笔累加正确性、批量次数、失败回滚、调参不重置、到期重开窗，
+    // 由 AmountLimitPolicy.t.sol、FrequencyLimitPolicy.t.sol、PolicyEngineIntegration.t.sol 覆盖。
     function invariant_PolicyCountersNeverExceedConfiguredWindow() public view {
         (PolicyTypes.AmountPolicy memory amount, PolicyTypes.FrequencyPolicy memory frequency) =
             policyManager.assetPolicies(address(handler.account()), address(0));
         assertLe(amount.spentInWindow, amount.maxWindowAmount);
         assertLe(frequency.txCount, frequency.maxTxCount);
+        // 每笔都受单笔上限约束，因此窗口累计不可能超过“单笔上限 × 笔数”；金额与次数若一侧漏记会在此暴露
+        assertLe(amount.spentInWindow, amount.maxSingleAmount * frequency.txCount);
+        // 零笔数必然零累计，反向也说明计数不会在无成功子调用时凭空增长
+        assertTrue(frequency.txCount != 0 || amount.spentInWindow == 0);
     }
 }

@@ -201,3 +201,13 @@
 - **限制**：旁路判据出现在两处（账户侧 + Hook 侧），必须由测试固化一致性并保持“两处都只认 `redemptionState == Redeemed`”。INV-01 表述收窄为“非 Redeemed 状态下所有出口必须经过 Hook”。未赎回账户在 Hook 恒失败时仍然无法转出，这一残余风险保留在 RSK-13b。
 - **安全影响**：不新增可被调用的入口，不改变 Owner/Executor 权限，不改变模块生命周期；Executor 在 Redeemed 后依旧被 `ExecutorDisabledAfterRedemption` 拒绝（旁路只放开 Owner 路径）。
 - **重新评估**：若未来支持“赎回后重新纳入风控”或可升级内核，需要重新定义旁路状态与 Hook 重新绑定的语义；当前版本不提供任何重新启用路径。
+
+## ADR-021：调用形状准入放在账户侧，与策略层解耦
+
+- **背景**：ADR-020 把旁路上移到账户侧后，`Redeem` 完成的账户不再调用 Hook。但“这是不是一次账户支持的调用”这一判断原先只写在 `ExecutionDecoder.contextFor` 里，而 `contextFor` 的唯一调用点是 `PolicyManager.checkBatch`，只能经 Hook 到达。于是旁路一成立，形状准入随之消失：已赎回账户可以执行 `approve`、`transferFrom`、任意协议函数、任意非空 calldata，甚至向 `address(0)` 发起带值调用；“只跳过策略”实际变成了“跳过全部准入”。
+- **备选**：A. 承认现状，只把支持矩阵与指南改成“赎回后放开任意调用”；B. 把形状准入下沉到解码层，由账户执行路径无条件调用，`contextFor` 改为复用同一份判断；C. 只在账户侧补 `target != address(0)` 一项。
+- **采用**：B。`ExecutionDecoder` 新增 `requireSupportedShape`（单笔形状）与 `requireAdmissible`（列表 + 治理 self-call 白名单），`contextFor` 改为调用前者；`AccountExecutionGuard._executeWithRisk` 在 `decodeMemory` 之后、`preCheck` 之前无条件调用 `requireAdmissible`。治理白名单（赎回四函数 + 模块安装/卸载）与 `isGovernanceExecution` 同时集中到 `ExecutionDecoder`，`RiskControlHook` 改为委托，保证两处判据只有一份实现。
+- **理由**：准入描述的是“账户支持哪些调用形状”，与“这次调用是否违反策略”是两件事。把它挂在策略层，任何关闭策略的开关都会连带关闭准入（ADR-020 只是暴露了这一耦合）。A 会让“赎回＝退出风控”变成“赎回＝退出受限账户模型”，与 ADR-006（ETH + 有限 ERC-20）和安全矩阵的口径相反；C 只解决销毁式误付，不解决 `approve` 与任意协议调用。
+- **限制**：准入必须给治理 self-call 留白名单，否则 Owner 连 `initiateRedemption` 都发不出去——这是本次改动唯一的语义例外，已由 `isGovernanceExecution`（`target == account && value == 0 && selector ∈ 白名单`）表达。准入只覆盖形状，不覆盖资产是否已配置，因此赎回后未配置 ERC-20 仍可转出（这是 ADR-020 的既有结论，保持不变）。合约字节码与 `implementationBytecodeHash()` 随之下变，`getAddress` 预测值全部改变；本次修改发生在部署前，因此无迁移成本。
+- **安全影响**：不新增入口、不新增存储、不改变错误类型（复用 `InvalidTarget` / `UnsupportedCallShape` / `ZeroAmount`）。赎回后的可用能力回到“ETH 转账 + ERC-20 `transfer` + 治理 self-call”，Owner 私钥失陷在赎回前也无法借 `approve` 建立长期授权。
+- **重新评估**：若将来支持 NFT 或 DeFi，应扩展 `requireSupportedShape` 的白名单而不是重新把准入挂回策略层；届时需要同步更新支持矩阵、`spec/03` §2.3 与 INV-19。

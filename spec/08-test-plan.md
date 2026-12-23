@@ -27,7 +27,7 @@
 | Hook | `hooks/RiskControlHook.sol` | `preCheck/postCheck`、治理 selector、赎回旁路、Hook 自身恒失败时的账户侧旁路、Hook 永久不可卸载 |
 | PolicyManager | `policies/PolicyManager.sol` | 账户注册、PolicyAdmin、pending delay、策略顺序和 Hook-only check |
 | Policies | `DenylistPolicy`、`AmountLimitPolicy`、`FrequencyLimitPolicy` | denylist、单笔/窗口金额、固定窗口次数和策略级访问控制 |
-| Execution library | `ExecutionDecoder` | mode 高位保留位、single/batch、packed calldata、selector/长度边界 |
+| Execution library | `ExecutionDecoder` | mode 高位保留位、single/batch、packed calldata、selector/长度边界；`requireSupportedShape` / `requireAdmissible` 的形状判定与治理白名单 |
 | Interface boundary | `AccountInterfaces.sol` | Packed UserOperation、EntryPoint v0.7、Validator/Hook 回调 ABI 和 view 语义 |
 | 内部组件 | `AccountExecutionGuard`、`RedemptionManager`、`RedemptionTimelock`、`ModuleLifecycleGuard` | 以继承后的实际 Account 入口测试执行保护、状态机和模块治理 |
 
@@ -94,6 +94,14 @@ denylist 用例必须写清“拉黑的是哪一个字段”：ERC-20 转账中 
 | T-35 | 批量计量口径 | 同一批对同一资产发起多个子调用 | 转 2 与 3 两个子调用；再用三个 2 ether 子调用越过 5 ether 窗口上限 | 前者 `spentInWindow == 5`、`txCount == 2`；后者 revert `WindowAmountExceeded` 且计数回滚为 0 | INV-03 | P1 | 已验证（`test/integration/BatchMeteringIntegration.t.sol` 2 个用例） |
 | T-36 | 集成/旁路边界 | 账户已 `completeRedemption` 进入 Redeemed；持有的 ERC-20 从未配置过策略 | 对该代币发起 `transfer(R, amt)`；再对同一代币在 Active 账户上发起同样调用作对照 | Active 账户 revert `PolicyMissing(asset)`；Redeemed 账户转账成功、余额按名义值变化、不产生任何策略事件 | INV-08/15 | P1 | 已验证：`RedemptionGovernanceIntegration.t.sol::test_UnconfiguredAssetIsRejectedWhileActiveAndAllowedAfterRedemption` |
 | T-37 | 集成/开户初值 | 刚完成 `createAccount` 与初始化的账户，余额充足，PolicyAdmin 尚未配置 | 首笔小额 ETH 转账；排队整体配置但未到期再转一次；`execute` 生效后再转一次；另测只排 `queueAmountPolicyUpdate` 并生效后转一次 | 第一次 revert `PolicyMissing(address(0))` 且计数不变；未到期那次仍 `PolicyMissing`；生效后那次成功并开窗计数；只排金额段时仍 `PolicyMissing` | INV-01/10 | P0 | 已验证：`AccountInitializationPolicy.t.sol::test_NewAccountEthTransferRequiresEffectiveLimitPolicy`、`test_AmountOnlyPolicyUpdateDoesNotEnableNewAccount` |
+| T-38a | 准入/形状 | 账户已 `completeRedemption`，处于 Redeemed | 对 token 发起 `approve(R, amt)` | revert `UnsupportedCallShape(0x095ea7b3)`；代币 allowance 不产生变化 | INV-19 | P0 | 已验证：`ShapeAdmission.t.sol::test_RedeemedRejectsApprove` |
+| T-38b | 准入/形状 | 同上 | 发起 `transferFrom(owner, R, amt)` | revert `UnsupportedCallShape(0x23b872dd)` | INV-19 | P0 | 已验证：`ShapeAdmission.t.sol::test_RedeemedRejectsTransferFrom` |
+| T-38c | 准入/形状 | 同上 | 发起任意自定义 selector（`sweep(address)`） | revert `UnsupportedCallShape(selector)` | INV-19 | P0 | 已验证：`ShapeAdmission.t.sol::test_RedeemedRejectsUnknownSelector` |
+| T-38d | 准入/形状 | 同上 | 目标为 `address(0)`、空 calldata、携带 1 ether | revert `InvalidTarget(address(0))`；不产生销毁式转账 | INV-19 | P0 | 已验证：`ShapeAdmission.t.sol::test_RedeemedRejectsZeroTarget` |
+| T-38e | 准入/形状 | 同上 | 空 calldata 且 `value == 0`；以及 `transfer(R, 0)` | 前者 revert `ZeroAmount()`，后者 revert `ZeroAmount()` | INV-19 | P1 | 已验证：`ShapeAdmission.t.sol::test_RedeemedRejectsZeroValueNative`、`test_RedeemedRejectsZeroAmountTransfer` |
+| T-38f | 准入/治理 | 同上 | 以账户自身为目标发起非白名单 selector（`execute(bytes32,bytes)`） | revert `UnsupportedCallShape(0x...)`，不进入递归执行 | INV-19 | P0 | 已验证：`ShapeAdmission.t.sol::test_RedeemedRejectsNonGovernanceSelfCall` |
+| T-38g | 准入/治理 | 同上 | 以账户自身为目标发起 `installModule(2, executor, "")` | 成功，`isModuleInstalled(2, executor) == true`（证明赎回后治理路径未被准入误拦） | INV-19 | P0 | 已验证：`ShapeAdmission.t.sol::test_RedeemedAllowsGovernanceSelfCall` |
+| T-38h | 准入/放行边界 | 同上 | ETH 与已配置 ERC-20 `transfer` 各一笔；再提交“治理 self-call + transfer”的批量；最后在 Active 账户上重复 T-38a/d/e 的输入 | 赎回后三笔均成功且余额按名义值变化；Active 账户同样按形状拒绝（错误类型与赎回后一致） | INV-19 | P0 | 已验证：`ShapeAdmission.t.sol::test_RedeemedAllowsStandardTransfers`、`test_RedeemedBatchAllowsGovernanceAndTransfer`、`test_ActiveRejectsSameShapes` |
 
 ## 6. 单元测试细分
 
@@ -117,13 +125,14 @@ denylist 用例必须写清“拉黑的是哪一个字段”：ERC-20 转账中 
 - `BatchMetering`: 同资产 2 与 3 两子调用 → `spentInWindow == 5`、`txCount == 2`；三个 2 ether 子调用越过 5 ether 窗口上限时 revert `WindowAmountExceeded` 且计数回滚为 0，证明拆单不能绕过窗口金额。
 - `HookFailureBypass`: 绑定“恒失败 Hook”的账户在 Active 阶段执行必须 revert（证明 Hook 仍在关键路径上）；走完赎回时间锁后同一账户可正常转账且 `riskHook()` 未被改写；Redeemed 后 Executor 仍被拒（`ExecutorDisabledAfterRedemption`）。
 - `StorageIsolation`: 部署两个账户，验证账户字段、共享 Validator/Hook/PolicyManager/策略 mapping 和赎回状态互不串读；扫描源码确认没有自定义 storage slot、ERC-7201 注释或 project-authored assembly。
+- `ShapeAdmission`: 形状准入在账户侧无条件执行。赎回后 `approve`、`transferFrom`、任意自定义 selector、`target == address(0)`、空 calldata 零值、`transfer(R, 0)`、非治理 self-call 全部按形状拒绝；ETH 与已配置 ERC-20 `transfer`、治理 self-call（`installModule`）以及“治理 + transfer”的批内混合仍放行；Active 账户上同一组输入给出相同错误类型，证明准入不随赎回改变。
 
 ## 7. 不变量与用例映射
 
 | 不变量 | 直接用例 | 还需的集成证据 |
 | --- | --- | --- |
 | INV-01/06/07 | T-01、T-02、T-05、T-11、T-12、T-31、T-33 | EntryPoint `handleOps`、direct owner、account self-call、Executor selector 覆盖、Hook 恒失败时的旁路边界、合约 Owner 的 ERC-1271 验签 |
-| INV-02/03/12 | T-03、T-04、T-06a–T-06c、T-07–T-09、T-21a、T-35 | 单笔与 batch 的每子调用解析、未知 mode/selector fail-closed、同资产多子调用的金额累加与次数按子调用计数 |
+| INV-02/03/12 | T-03、T-04、T-06a–T-06c、T-07–T-09、T-21a、T-35、T-38a–T-38f | 单笔与 batch 的每子调用解析、未知 mode/selector fail-closed、同资产多子调用的金额累加与次数按子调用计数、形状非法在账户侧即被拒绝 |
 | INV-04/05/11 | T-10、T-11、T-17、T-18、T-21b | 初始化/卸载回调重入、Hook 永久拒绝卸载、模块表前后状态 |
 | INV-08/09/15 | T-13–T-15、T-22、T-31、T-36 | 时间推进、事件顺序、Owner key compromised 模型、Hook 故障下赎回后仍可转出、Redeemed 后未配置资产可转出的准入边界 |
 | INV-10 | T-19、T-32、T-37 | PolicyAdmin 与 Account Owner 角色不能互相替代；限额与名单两条延迟队列都不接受二次排队覆盖；注册后空账本阶段转账必须 fail-closed |
@@ -131,6 +140,7 @@ denylist 用例必须写清“拉黑的是哪一个字段”：ERC-20 转账中 
 | INV-16 | T-27 | canonical v0.7 EntryPoint 绑定：Account/Factory 构造器、部署脚本、Fork fixture 与测试替身统一要求固定地址且链上存在代码 |
 | INV-17 | T-02 | prefund 支付是 `validateUserOp` 内的裸 call，不调用 Hook、不进入三条策略、不写窗口计数 |
 | INV-18 | T-34 | 至多一个生效 Validator；已有 Validator 时装第二个必须 revert；切换为“先卸后装”两笔；间隙态 UserOperation 必须失败、Owner 直接治理路径必须可用 |
+| INV-19 | T-38a–T-38h | 形状准入在账户侧无条件执行：赎回后 `approve`/`transferFrom`/任意 selector/零地址/零值调用/非治理 self-call 全部拒绝，ETH 与 ERC-20 `transfer` 与治理 self-call 仍放行；Active 状态下同一组输入给出相同的错误类型 |
 
 本表必须覆盖 [`./04-permission-invariants.md`](./04-permission-invariants.md) 中出现的全部 INV 编号；新增或合并不变量时，同步更新本表与 §8 的验收顺序。表内每个 INV 都必须有至少一条用例的实际执行结果，缺项不得签核。
 
@@ -138,7 +148,7 @@ denylist 用例必须写清“拉黑的是哪一个字段”：ERC-20 转账中 
 
 1. 先跑 T-24 与 T-27，确认编译/依赖/Manifest 与 canonical EntryPoint 绑定，再跑单元。
 2. 再跑 T-01–T-12 的正常/负向路径（含 T-02 的 prefund 支付路径，对应 INV-17）。
-3. 再跑 T-13–T-23 状态机、恶意合约和 invariant；T-34（Validator 切换与无 Validator 间隙）与 T-35（批量计量口径）已由 `test/integration/ValidatorSwitch.t.sol`、`test/integration/BatchMeteringIntegration.t.sol` 覆盖，须随本步骤一起执行。
+3. 再跑 T-13–T-23 状态机、恶意合约和 invariant；T-34（Validator 切换与无 Validator 间隙）、T-35（批量计量口径）与 T-38a–T-38h（形状准入）已由 `test/integration/ValidatorSwitch.t.sol`、`test/integration/BatchMeteringIntegration.t.sol`、`test/unit/account/ShapeAdmission.t.sol` 覆盖，须随本步骤一起执行。
 4. 最后执行 T-25/T-26a；T-25 在当前阶段先做“恢复基线”：从 CI 的 `gas-snapshot` artifact 取文件、提交入库、删除 `.gitignore` 中的 `/.gas-snapshot`、把 CI 步骤改回 `--check`，之后只有审查并接受性能变化才更新基线；同时把实际 Gas 和失败记录写回项目资料。T-26b 的 tx hash 与事件属于发布阶段证据，不能在 T-26a 阶段写入。
 5. 签核前核对 §7 映射表：表中每个 INV 都必须有对应用例的实际执行结果。任一 INV 缺用例或缺结果即不得签核，也不能用覆盖率达标代替不变量验证。
 
@@ -150,10 +160,10 @@ denylist 用例必须写清“拉黑的是哪一个字段”：ERC-20 转账中 
 
 ```text
 验证日期：2026-12-23
-源码基线：commit 02d06a9（复核：git checkout 02d06a9）
+源码基线：commit 2b0a0ff（复核：git checkout 2b0a0ff）
 工具链：forge 1.7.1（dist build，Commit SHA 4072e48705af9d93e3c0f6e29e93b5e9a40caed8）、Solc 0.8.27（foundry.toml 固定）
 运行环境：Windows 11，PowerShell 7.6.4
-非 Fork 复核命令：git checkout 02d06a9 && forge build && forge test --no-match-path 'test/fork/**' && forge fmt --check
+非 Fork 复核命令：git checkout 2b0a0ff && forge build && forge test --no-match-path 'test/fork/**' && forge fmt --check
 Fork 复核命令：AA_WALLET_FORK_NETWORK=mainnet、MAINNET_FORK_BLOCK=26630584、MAINNET_RPC_URL=<主网 RPC>
                 forge test --match-path 'test/fork/*.t.sol'
 ```
@@ -166,6 +176,7 @@ Fork 复核命令：AA_WALLET_FORK_NETWORK=mainnet、MAINNET_FORK_BLOCK=26630584
 - 本记录只对上面这个 commit 成立。HEAD 前进后必须重跑并把“源码基线”改为新 commit；重跑之前不得引用本节结论，也不得用旧结果为新版本作证。
 - `forge snapshot` 未建立入库基线：`.gas-snapshot` 当前不入库，CI 只生成并上传 artifact（见 T-25）。Gas snapshot 只作性能回归基线，不改变功能与权限结论。
 - 部署模拟（T-26a）：`forge script script/deploy/DeployAll.s.sol --rpc-url <Sepolia RPC>`（不带 `--broadcast`、环境内不存在 `PRIVATE_KEY`）已执行通过。结果是本地模拟，不产生交易、合约地址或 Manifest，因此不能作为链上发布证据；链上发布验收（T-26b）处于待执行状态，前置条件与产出物见 §5 的 T-26b 行，本版本不广播，因此本节不提供该阶段证据。
+- 准入下沉（ADR-021 / INV-19 / T-38a–T-38h）随 `ff6187d`、`ecea9ab`、`2b0a0ff` 三次提交入库，并在 `2b0a0ff` 上按上述非 Fork 命令复核通过：`forge build` 无错误、测试 `0 failed`、`forge fmt --check` 无输出。本记录的源码基线即该提交，文档改动不改变测试结论。
 
 Fork 测试文件在仓库的 `test/fork/` 下，通过 `AA_WALLET_FORK_NETWORK=mainnet` 选择 Mainnet，也支持 Sepolia 配置；测试代码不读取 `PRIVATE_KEY`，只读取 RPC、固定区块、EntryPoint 和可选 ERC-20 配置。
 
@@ -176,3 +187,5 @@ Fork 测试文件在仓库的 `test/fork/` 下，通过 `AA_WALLET_FORK_NETWORK=
 不得用 T-26a 的 dry-run 结果宣称链上已发布。“部署配置已验证”与“已在链上发布”必须分开表述：前者不得引用 tx hash、事件或区块高度作为证据，后者不得以 dry-run 输出作为证据。
 
 用例结果栏只允许三种取值：`已验证`、`待执行（前置条件…；产出物…）`、`不适用（理由）`。“未执行”不作为结果栏取值——未完成项必须展开为“待执行 + 缺什么 + 做完会留下什么”，只写裸状态按表述缺失处理。
+
+赎回相关用例不得把结论简化为“赎回后不再检查”或“赎回后可以执行任意调用”两句中的任何一句：前者漏掉形状准入，后者与 ADR-021 相反。正确表述是“赎回只跳过 Hook 与三条策略，调用形状准入在账户侧无条件执行”。

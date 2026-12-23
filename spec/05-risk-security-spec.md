@@ -10,7 +10,7 @@
 | --- | --- | --- | --- | --- | --- |
 | RSK-01 Owner 签名泄露 | 攻击者获得有效 Owner 私钥 | 可签名合法 UserOp，可能排队赎回或按当前规则转账 | 所有规则在链上；赎回必须等待；无即时 Hook 卸载 | T-15,T-22 | 等待期结束后仍可能旁路；不是私钥恢复 |
 | RSK-02 赎回被滥用 | 具备 Owner 权限的攻击者发起 redemption | 保护状态最终变 Redeemed | 固定非零 delay；Pending/Redeemable 仍检查；事件可观察 | T-13,T-14,T-15 | 当前权限模型无法区分“合法 Owner”与 Owner 私钥失陷 |
-| RSK-03 Hook 绕过 | 攻击者寻找未覆盖入口、fallback 或自调用 | 受保护资产转出 | 统一 `_executeWithRisk`；拒绝未知入口和 fallback 资产执行 | T-01,T-02,T-05,T-11 | 所有当前非 Redeemed 资产入口统一进入 Hook；Redeemed 后按 ADR-020 由账户侧旁路；Fallback 类型 3 明确不支持 |
+| RSK-03 Hook 绕过 | 攻击者寻找未覆盖入口、fallback 或自调用 | 受保护资产转出 | 统一 `_executeWithRisk`；拒绝未知入口和 fallback 资产执行；调用形状准入在账户侧无条件执行（INV-19），旁路后仍只允许 ETH 与 ERC-20 `transfer` | T-01,T-02,T-05,T-11,T-38a–T-38h | 所有当前非 Redeemed 资产入口统一进入 Hook；Redeemed 后按 ADR-020 由账户侧旁路，按 ADR-021 仅旁路策略与 Hook，不旁路调用形状；Fallback 类型 3 明确不支持 |
 | RSK-04 未授权模块卸载 | Owner/Executor/恶意模块触发 uninstall | 风控模块被移除 | Protected Hook 永久拒绝普通 uninstall；无自动卸载 | T-10,T-11,T-12 | 账户内核漏洞或未来升级可能改变语义 |
 | RSK-05 恶意 Executor | 任意地址伪造 `executeFromExecutor`，或已安装 Executor 构造账户 self-call | 未经 Owner 签名的资产操作、赎回或模块治理 | 只允许经 Owner/self 安装并登记的 Executor；Executor 不能调用账户自身，且 Redeemed 后完全失效 | T-12,T-16 | Executor 代码属于账户部署方的信任边界；账户仍强制执行 Hook 和三类策略 |
 | RSK-06 自调用/批量治理绕过 | 已授权账户操作嵌套 install/uninstall/execute | 绕过单函数 caller 检查 | Owner 合法治理路径与 Executor 资产路径分离；Executor 入口拒绝账户 self-call，批量中混入 self-call 也整体失败 | T-11,T-12 | 复杂 delegatecall 不在支持范围 |
@@ -45,6 +45,8 @@ RiskControlHook 是外部合约，既可能被恶意实现，也可能因错误�
 
 旁路判定不在 Hook 内部单独成立：`AccountExecutionGuard._executeWithRisk` 先读账户侧 `isRiskBypassed()`（`redemptionState == Redeemed`），旁路成立时完全不调用 Hook。因此“策略/配置层恒拒”可以通过赎回救回，“Hook 自身每次 revert”也只影响未赎回账户——已赎回账户的转账不依赖 Hook 是否可用。代价是未赎回账户在 Hook 恒失败时确实无路可出，且没有第三方恢复主体，该残余风险记录在 RSK-13b。
 
+旁路的范围必须与准入分开陈述：赎回放开的是“要不要检查策略与目标是否合规”，而不是“允许什么形状的调用”。形状准入在账户侧无条件执行，因此已赎回账户仍然只能发起 ETH 转账与 ERC-20 `transfer`，外加白名单内的治理 self-call；`approve`、`transferFrom`、NFT 与任意协议调用在赎回前后都被拒绝。这一划分见 ADR-021 与 INV-19。
+
 ### 3.4 Owner 与时间锁
 
 Owner 具有高权限。时间锁提供的是可观察窗口和延迟，而不是私钥失陷后的绝对安全；这一点属于项目交付时的信任假设。
@@ -67,6 +69,6 @@ Owner 具有高权限。时间锁提供的是可观察窗口和延迟，而不�
 
 | 状态 | 含义 | 当前项目实例 |
 | --- | --- | --- |
-| 已验证控制 | 源码路径有明确检查，并有对应动态测试记录 | Hook 受保护卸载、非 Redeemed 旁路、固定窗口计数 |
-| 本版本已验证范围 | 非 Fork 162 个测试通过，覆盖 canonical EntryPoint、账户部署、UserOperation、模块、赎回、风控、Hook 故障旁路和多账户路径；Fork 套件在 `test/fork/` 中，已在本机以 Mainnet 区块 26630584 重跑并通过（需注入 RPC） | 外部审计、真实广播和未纳入支持矩阵的 Token/DeFi 语义属于交付范围之外 |
+| 已验证控制 | 源码路径有明确检查，并有对应动态测试记录 | Hook 受保护卸载、非 Redeemed 旁路、固定窗口计数、赎回后调用形状准入 |
+| 本版本已验证范围 | 非 Fork 173 个测试通过，覆盖 canonical EntryPoint、账户部署、UserOperation、模块、赎回、风控、Hook 故障旁路、赎回后形状准入与多账户路径；Fork 套件在 `test/fork/` 中，已在本机以 Mainnet 区块 26630584 重跑并通过（需注入 RPC） | 外部审计、真实广播和未纳入支持矩阵的 Token/DeFi 语义属于交付范围之外 |
 | 残余风险 | 即使测试通过仍由权限模型或外部依赖保留 | Owner 私钥失陷、EntryPoint/Bundler/Token 可用性、不可升级修复成本 |

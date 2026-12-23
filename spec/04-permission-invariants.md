@@ -39,11 +39,15 @@
 | INV-17 | 网络费用（prefund 与 Gas）支付不进入任何风控计量：不计入金额/次数窗口，也不受 denylist 与额度检查约束；额度充足不等于能支付 Gas | 所有状态，`validateUserOp` 阶段 | EntryPoint v0.7 的 prefund 规则与账户 ETH 余额由外部决定 | 把“窗口还有额度”误当作“可支付 Gas”；用费用路径绕过资产策略 | 代码路径核对 + UserOperation 预付款用例 | T-02 |
 | INV-18 | 账户任一时刻至多有一个有效 Validator：已有 Validator 时安装第二个必须 revert；切换只能“先卸载旧的、再安装新的”，两步不具原子性。无 Validator 期间所有 UserOperation 验证都必须失败，而 Owner 直接调用治理与执行入口必须仍然可用（不得锁死账户） | 模块治理与 `validateUserOp` | Validator 槽位状态与安装表一致；Owner 私钥可用 | 一步替换 Validator；间隙期 UserOperation 被静默放行；间隙期账户无法由 Owner 修复 | 模块生命周期测试 + 间隙态 `validateUserOp` 负向测试 | T-34 |
 
+| INV-19 | 调用形状准入不依赖 Hook：`target != address(0)`、空 calldata 只允许携带 ETH、非空 calldata 只允许严格 68 字节的 `transfer(address,uint256)`、ERC-20 子调用 `value == 0`、金额非零、非治理 self-call 拒绝。该准入在账户侧无条件执行，`Active` 与 `Redeemed` 下结论一致 | 所有执行入口、所有赎回状态 | `ExecutionDecoder.requireAdmissible` 被执行路径无条件调用，且判据与 Hook 共用同一份实现 | 把准入留在 `contextFor`（只在 Hook 路径可达）、旁路后放开任意 calldata、治理 self-call 被误拦 | 准入门户单元测试 + 赎回后负向测试 + 治理放行测试 | T-38a–T-38h |
+
 ## 3.1 赎回安全性与活性边界
 
 当前赎回状态机的安全性成立于以下明确不变量：四个状态为 `Active`、`RedemptionPending`、`Redeemable`、`Redeemed`；合法状态边为五条——`Active → RedemptionPending`、`RedemptionPending → Active`、`RedemptionPending → Redeemable`、`Redeemable → Redeemed`，以及到期时由 `completeRedemption()` 内部成熟后执行的 `RedemptionPending → Redeemed`。成熟前不能完成，`Redeemed` 不可回退。
 
 `redemptionState()` 和 `riskState()` 是有意分离的两个视图：前者可以在时间到达后动态显示 `Redeemable`，后者只返回已落盘状态；Risk Hook 只在已落盘的 `Redeemed` 状态旁路。因此到期时间到达不会自动让资产执行跳过策略检查。
+
+旁路的范围仅限 Hook 与三条策略：调用形状准入（INV-19）在账户侧无条件执行，因此 `Redeemed` 之后账户能力仍被限制在“直接 ETH 转账与 ERC-20 `transfer`，外加白名单内的治理 self-call”，不会因为赎回获得 `approve`、`transferFrom`、NFT 或任意协议调用能力。
 
 活性结论需要限定范围：`matureRedemption()` 无权限限制，任何地址都可以在到期后推动成熟记录；但最终 `completeRedemption()` 仍要求 Owner 或账户自身调用。Owner 不可用时，当前系统没有独立恢复主体。这是当前权限设计的治理约束，不应表述为完整赎回流程完全 permissionless。
 
@@ -63,7 +67,8 @@ PolicyAdmin 同样是一次绑定、不可轮换的治理地址。它不能直�
 | INV-08/09 | Account redemption state machine；账户侧 `isRiskBypassed()`（`redemptionState == Redeemed`）决定是否调用 Hook，Redeemed 后旁路；Hook 内部保留同判据作为纵深 | `initiate/cancel/mature/completeRedemption`、执行入口 | 赎回状态和时间锁 `require` 字符串 | T-13–T-15,T-31 |
 | INV-10 | PolicyManager 的 `policyAdmin`、pending config、`effectiveAt`；限额配置更新只改本次声明的策略段（金额段 / 频率段 / 启用开关），窗口状态（`windowEnd`、`spentInWindow`、`txCount`）只能由开窗和显式 `resetWindow` 改写；同一 `(account, asset)` 的限额待生效配置与同一 `(account, target)` 的名单待生效配置都不能被第二次排队覆盖 | `queueAmountPolicyUpdate` / `queueFrequencyPolicyUpdate` / `queueLimitPolicyUpdate` / `executeLimitPolicyUpdate` / `cancelLimitPolicyUpdate`、`resetWindow`、`queueDenylistPolicyUpdate` / `executeDenylistPolicyUpdate` / `cancelDenylistPolicyUpdate` | `OnlyPolicyAdmin`、`PolicyUpdatePending`、策略延迟/待生效状态 `require` 字符串；`WindowAlreadyExceeded` / `WindowCountAlreadyExceeded` | T-19,T-28,T-29,T-30,T-32 |
 | INV-11 | Validator/Hook 的 `onInstall` 回调只由 Account 初始化/治理路径触发 | `initialize`、module lifecycle | 回调 revert 时整笔交易回滚 | T-17,T-18 |
-| INV-12 | `ExecutionDecoder.isSupported`、selector/长度解析和 Hook 资产形状校验 | all execution modes | `UnsupportedExecutionMode`、`UnsupportedCallShape` | T-03,T-04,T-09 |
+| INV-12 | `ExecutionDecoder.isSupported`、`decodeMemory` 的编码长度与批量非空检查；形状判定由账户侧 `requireAdmissible` 与 Hook 路径共用的 `requireSupportedShape` 实现 | all execution modes | `UnsupportedExecutionMode`、`UnsupportedCallShape`、`EmptyExecutionBatch` | T-03,T-04,T-09,T-38a–T-38h |
+| INV-19 | `AccountExecutionGuard._executeWithRisk` 在 `preCheck` 之前无条件调用 `ExecutionDecoder.requireAdmissible`；`_isRiskBypassed()` 只影响 Hook 调用，不影响该步 | `execute`、`executeUserOp`、`executeFromExecutor` | `InvalidTarget`、`UnsupportedCallShape`、`ZeroAmount` | T-38a–T-38h |
 | INV-13 | EVM 原子回滚覆盖 Hook 计数、目标 call 和 `postCheck` | single/batch target revert | 交易 revert，计数保持原值 | T-20 |
 | INV-14 | Account、Hook、PolicyManager、三个策略和 Validator 通过各自普通 Solidity storage 保存状态；共享模块以 account 一级 key 隔离 | 多合约部署 | 跨账户读取/写入不一致 | T-24 |
 | INV-15 | `redemptionDelay > 0`、`block.timestamp >= redeemAfter`、Owner-only complete | redemption state machine | 等待期内无法进入 `Redeemed` | T-15,T-22 |
@@ -79,6 +84,6 @@ P0：INV-01、04、05、08、09、12、16；P1：INV-02、03、06、07、10、13
 
 ## 6. 当前验证状态与解释边界
 
-当前仓库已完成 `forge build` 和 `forge fmt --check`；非 Fork 回归为 162 passed、0 failed、0 skipped（40 个 suite）。Fork 套件已在本机以 Mainnet 区块 26630584 重跑并通过（需注入 RPC）。测试覆盖本项目定义的 INV-01–INV-16 核心路径；结论适用于本项目枚举的账户、入口和资产语义。
+当前仓库已完成 `forge build` 和 `forge fmt --check`；非 Fork 回归为 173 passed、0 failed、0 skipped（41 个 suite）。Fork 套件已在本机以 Mainnet 区块 26630584 重跑并通过（需注入 RPC）。测试覆盖本项目定义的 INV-01–INV-19 核心路径；结论适用于本项目枚举的账户、入口和资产语义。
 
 这些不变量只覆盖本项目枚举的账户、入口和资产语义，不覆盖任意 ERC-20、任意模块、任意代理、链下服务或 Owner 私钥安全；这些内容属于产品信任边界。

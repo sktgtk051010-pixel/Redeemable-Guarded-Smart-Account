@@ -55,6 +55,36 @@ function isRiskBypassed() external view returns (bool);
 
 `initialize` 只能由 constructor 指定的 `initializer` 调用；`validatorData` 为空时由账户编码当前 Owner，非空时必须编码同一 Owner。当前 `GuardedAccountFactory` 通过 CREATE2 部署账户并作为 initializer，在同一交易完成初始化；账户和策略模块没有升级入口。
 
+### 2.3 执行准入（账户侧，与 Hook 无关）
+
+准入是账户判断“这次调用是否属于账户支持的形状”，与风控是否生效、Hook 是否可用无关。执行顺序固定为：
+
+1. `_isRiskBypassed()` 读取赎回状态；
+2. `ExecutionDecoder.decodeMemory`：execution mode 白名单（仅 single/batch + default execType，reserved 位为 0）、单笔编码至少 52 字节、批量数组非空（否则 `EmptyExecutionBatch`）；
+3. Executor 专属限制（仅 `executeFromExecutor`）：Executor 不得以账户自身为目标（`ExecutorCannotCallAccount`）；
+4. `ExecutionDecoder.requireAdmissible`：逐元素判定形状；
+5. 非旁路时进入 Hook `preCheck` → 策略检查；
+6. 逐笔目标调用；
+7. 非旁路时 `postCheck`。
+
+第 2–4 步无条件执行，因此 `Redeemed` 只跳过第 5、7 步。
+
+`requireAdmissible` 的逐元素规则：
+
+| 条件 | 结果 |
+| --- | --- |
+| `target == address(0)` | `CommonErrors.InvalidTarget(address(0))` |
+| `target == account` 且 `value == 0` 且 selector ∈ 治理白名单 | 放行（治理 self-call，跳过形状校验与策略） |
+| `target == account` 且不满足上一条 | `UnsupportedCallShape(selector)` |
+| `callData.length == 0` 且 `value > 0` | 放行（原生 ETH 转账） |
+| `callData.length == 0` 且 `value == 0` | `ZeroAmount()` |
+| `callData` 非空且不满足 `selector == 0xa9059cbb && length == 68 && value == 0` | `UnsupportedCallShape(selector)` |
+| 上述 ERC-20 `transfer` 的 `amount == 0` | `ZeroAmount()` |
+
+治理白名单（`initiateRedemption`、`cancelRedemption`、`matureRedemption`、`completeRedemption`、`installModule`、`uninstallModule`）与 `isGovernanceExecution` 由 `ExecutionDecoder` 单点实现，账户准入与 `RiskControlHook._checkPolicies` 共用，避免两处判据漂移。
+
+准入不含策略：资产是否已配置、是否命中 denylist、金额与次数是否超限，全部由 Hook 与 `PolicyManager` 负责，因此已赎回账户仍可转出未配置资产，但不可能提交 `approve`、`transferFrom`、NFT 或任意协议调用。
+
 ### 2.4 工厂接口与账户地址的决定因素
 
 `getAddress` 与 `createAccount` 使用同一份输入派生 CREATE2 salt，地址由以下内容唯一决定：
@@ -76,7 +106,7 @@ salt 派生为 `keccak256(abi.encode(owner, policyAdmin, redemptionDelay, policy
 
 已存在账户的回读校验只覆盖 `owner`、`policyAdmin`、`redemptionDelay`、`policyDelay` 四项；`validatorData` 不在回读范围内，其一致性由 salt 保证。`createAccount` 不限制调用者，第三方可用同一组参数代创建，结果仍是同一地址和同一 Owner。
 
-### 2.3 触发条件与状态变化
+### 2.5 触发条件与状态变化
 
 | 操作 | 授权主体（谁的意思表示） | 直接调用者（`msg.sender`） | 成功时状态变化 | 失败条件 |
 | --- | --- | --- | --- | --- |
@@ -117,11 +147,11 @@ salt 派生为 `keccak256(abi.encode(owner, policyAdmin, redemptionDelay, policy
 
 允许短暂无 Validator，但不会锁死账户：`installModule` / `uninstallModule` / `execute` 走 `onlyOwnerOrSelf` 与 Owner caller 判定，**不经过 Validator**。因此第 4 步必须由 Owner 直接调用完成——若第 2 步是用 UserOperation 提交的，第 4 步就无法再用 UserOperation 提交。当前版本不提供“禁止卸载最后一个 Validator”的限制，因为那会让 Validator 永远无法更换。
 
-### 2.4 赎回语义
+### 2.6 赎回语义
 
-`RedemptionState` 枚举固定为 `Active`、`RedemptionPending`、`Redeemable`、`Redeemed`。`redeemAfter` 只在 Pending/Redeemable 有意义；`Redeemed` 后不可回到 Active。`completeRedemption` 采用逻辑旁路：如果当前为已到期的 Pending，函数先在同一交易内记录 Redeemable 事件，再将状态推进为 `Redeemed`；它不调用 RiskControlHook 的 `onUninstall`。赎回四函数只经 `_redemptionAuthorized`（Owner 或账户自身）授权，**不经过 Risk Hook**；`Redeemed` 之后 `_executeWithRisk` 读取账户侧 `isRiskBypassed()` 并完全不调用 Hook，Hook 内部的同判据旁路仅作纵深。当前实现不提供重新启用保护的接口，避免产生第二套时间锁语义。
+`RedemptionState` 枚举固定为 `Active`、`RedemptionPending`、`Redeemable`、`Redeemed`。`redeemAfter` 只在 Pending/Redeemable 有意义；`Redeemed` 后不可回到 Active。`completeRedemption` 采用逻辑旁路：如果当前为已到期的 Pending，函数先在同一交易内记录 Redeemable 事件，再将状态推进为 `Redeemed`；它不调用 RiskControlHook 的 `onUninstall`。赎回四函数只经 `_redemptionAuthorized`（Owner 或账户自身）授权，**不经过 Risk Hook**；`Redeemed` 之后 `_executeWithRisk` 读取账户侧 `isRiskBypassed()` 并完全不调用 Hook，Hook 内部的同判据旁路仅作纵深。旁路只覆盖 Hook 与策略，形状准入（§2.3）仍在账户侧无条件执行。当前实现不提供重新启用保护的接口，避免产生第二套时间锁语义。
 
-### 2.5 事件
+### 2.7 事件
 
 ```text
 AccountInitialized(account, owner, validator, riskHook, policyManager, policyAdmin)
@@ -182,7 +212,7 @@ function isGovernanceCall(address account, bytes calldata callData) external pur
 
 ### 4.3 风控规则
 
-**Policy 检查顺序**：先检查账户是否已进入 `Redeemed`；若未旁路，先由 `ExecutionDecoder` 解析并验证调用形状，再按 Denylist → Amount → Frequency 顺序检查目标/资产/收款方、单笔与窗口金额、窗口次数。任一失败立即 revert。denylist 的新增、移除也必须走与 AmountPolicy 相同的延迟配置流程；不存在即时 `setDenylisted` 旁路。
+**Policy 检查顺序**：调用形状先由**账户侧准入**判定（§2.3，发生在 Hook 之前，`Redeemed` 后仍生效）；Hook 侧顺序为：判断账户是否已进入 `Redeemed` → 过滤治理 self-call → 由 `ExecutionDecoder` 解析上下文 → 按 Denylist → Amount → Frequency 顺序检查目标/资产/收款方、单笔与窗口金额、窗口次数。任一失败立即 revert。denylist 的新增、移除也必须走与 AmountPolicy 相同的延迟配置流程；不存在即时 `setDenylisted` 旁路。
 
 **单笔和计量单位**：ETH 使用 `address(0)` 作为 asset，金额为 wei；ERC-20 使用 token 合约地址作为 asset，金额为 token 最小单位原始整数，不读取 decimals、不做美元换算、不做四舍五入。单笔额度 `maxSingleAmount == 0` 表示该资产禁止外流，而不是无限额度。
 
@@ -192,15 +222,16 @@ function isGovernanceCall(address account, bytes calldata callData) external pur
 
 **配置变更语义**：`queueAmountPolicyUpdate` / `queueFrequencyPolicyUpdate` / `queueLimitPolicyUpdate` 与 `executeLimitPolicyUpdate` 只覆盖各自声明段的配置字段（`maxSingleAmount`、`maxWindowAmount`、`maxTxCount`、`windowSeconds`，以及整体入口的 `enabled`），**不修改 `windowEnd`，也不清零 `spentInWindow` / `txCount`**。因此窗口中途调参后：新限额立即作用于仍在进行的窗口，可用额度等于“新上限 − 已用值”；若已用值已超过新上限，当前窗口内该资产的后续支出全部 fail-closed（`WindowAlreadyExceeded` / `WindowCountAlreadyExceeded`），直到窗口滚动。清空当前窗口必须由 PolicyAdmin 显式调用 `resetWindow(account, asset)`，该入口不受 `policyDelay` 约束并发出 `WindowReset(account, asset, resetAt)` 事件；这是唯一的“重开账本”入口，普通限额调整不产生该效果。
 
-**批量**：一批交易对 Hook 只有**一对回调**——`preCheck` 一次、`postCheck` 一次（Redeemed 旁路时 0 次），批内每个子调用不会各自触发一对前后回调。时序分三段，可据此数出回调与检查次数：
+**批量**：一批交易对 Hook 只有**一对回调**——`preCheck` 一次、`postCheck` 一次（Redeemed 旁路时 0 次），批内每个子调用不会各自触发一对前后回调。时序分四段，可据此数出回调与检查次数：
 
-1. `preCheck` 内：先 `decodeMemory` 校验 mode 与编码（`Execution[]` 长度为 0 时直接 revert `EmptyExecutionBatch`，不进入策略检查），再过滤治理 self-call，把剩余子调用**一次性**交给 `PolicyManager.checkBatch`。
-2. `checkBatch` 内：对每个参与计量的子调用依次执行 Denylist → Amount → Frequency 三次策略检查。因此策略检查次数 = 3 × 参与计量子调用数；若整批都是治理 self-call，则 `policyCount == 0`，整批 0 次策略检查、0 次计量。检查在**所有目标调用之前**完成，不是边执行边检查。
-3. 账户随后按 `Execution[]` 顺序执行目标调用，全部成功后调用 `postCheck` 一次；`postCheck` 只重算 `contextHash` 并校验 `account == msg.sender`，不做策略检查、不改计数。
+1. 账户准入（Hook 之前，不产生 Hook 回调）：`decodeMemory` 校验 mode、单笔编码长度与批量非空（`Execution[]` 长度为 0 时直接 revert `EmptyExecutionBatch`），`requireAdmissible` 逐元素校验形状；任一元素形状非法即整批 revert，不进入 Hook。
+2. `preCheck` 内：先按赎回状态判断是否旁路，再过滤治理 self-call，把剩余子调用**一次性**交给 `PolicyManager.checkBatch`。
+3. `checkBatch` 内：对每个参与计量的子调用依次执行 Denylist → Amount → Frequency 三次策略检查。因此策略检查次数 = 3 × 参与计量子调用数；若整批都是治理 self-call，则 `policyCount == 0`，整批 0 次策略检查、0 次计量。检查在**所有目标调用之前**完成，不是边执行边检查。
+4. 账户随后按 `Execution[]` 顺序执行目标调用，全部成功后调用 `postCheck` 一次；`postCheck` 只重算 `contextHash` 并校验 `account == msg.sender`，不做策略检查、不改计数。
 
 计量口径分三份：单笔上限按每个资产子调用单独比较；窗口金额按资产原始单位累加已通过子调用的金额；窗口次数按该资产子调用个数累加（每个子调用 +1）。这里没有“汇总总额”式的聚合阶段——每笔子调用按“单笔上限 + 当前窗口累加”逐笔判定。交易具有原子性：任一子调用或后续检查失败，整个账户执行 revert，之前的计数更新随交易回滚。批量仍是 fail-on-error。
 
-**不支持**：`transferFrom`、approve 后再由未知合约拉取、ERC-777/带回调 token、fee-on-transfer 语义、rebasing token、NFT、DEX/Bridge/Router、任意外部 calldata、delegatecall、staticcall、try-mode 和未知 selector。
+**不支持**：`transferFrom`、approve 后再由未知合约拉取、ERC-777/带回调 token、fee-on-transfer 语义、rebasing token、NFT、DEX/Bridge/Router、任意外部 calldata、delegatecall、staticcall、try-mode 和未知 selector。其中 `transferFrom`、`approve`、NFT、任意协议调用与未知 selector 属于**形状不支持**，由 §2.3 账户准入在 Hook 之前拒绝，赎回前后一致；ERC-777 回调、fee-on-transfer、rebasing 属于**语义不支持**，形状合法因此会被执行，只是项目不保证其记账口径。
 
 **“不支持”不等于“运行时拒绝”**：两条边界必须分开描述。返回值形状不合规（无返回、非 32 字节、返回 `false`）由账户在运行时强制 revert（`AccountExecutionGuard.CallFailed`），并有对应测试；而 fee-on-transfer、rebasing、返回 `true` 但未实际转移资产的 token 在运行时**不可判定**——账户只检查 `transfer` 的返回形状，并按调用参数中的名义 `amount` 记账，不保证收款人实收等于名义值。这类资产只能通过部署清单与支持矩阵排除，不得在文档或测试报告中表述为“已被拒绝”。带回调但表现正常的 token 同样不会被拒绝，只是其回调无法重新取得账户执行权限。
 
@@ -325,7 +356,7 @@ FrequencyInput {
 
 1. 所有外部状态改变函数必须有显式 caller 检查，或在规约中明确标注为 permissionless（当前仅 `matureRedemption` 属于公开成熟记录入口），不依赖“只有前端会调用”。
 2. Hook 的 `preCheck` 不得在调用账户前执行危险状态变更或可重入外部调用。
-3. 目标调用只在 Hook 完成且账户已确认支持该 mode 后发生。
+3. 目标调用只在账户准入（mode、编码、调用形状）通过、且在非旁路时 Hook `preCheck` 完成后发生。
 4. “成功”结论以本文件和 `08-test-plan.md` 的实际运行记录为准；本文件与当前源码保持同步。
 
 ## 8. 逻辑组件到源码映射

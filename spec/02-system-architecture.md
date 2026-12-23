@@ -94,11 +94,11 @@ flowchart TB
 | 标准执行 | `execute` | Owner（UserOp 签名或 Owner 直调） | EntryPoint、Owner 或账户自身 | `_executeWithRisk` → Hook → target call |
 | 可选 UserOp 执行 | `executeUserOp` | Owner（签名） | 仅 `entryPoint` | 解码 `execute` calldata 后进入同一 `_executeWithRisk` |
 | ERC-7579 Executor 入口 | `executeFromExecutor` | Owner（安装 Executor 时授予） | 仅已安装且未进入 Redeemed 的 Executor | Account 可经 Owner/self 安装 Executor；未授权、账户 self-call 或 Redeemed 状态立即失败；普通操作仍必须进入 Hook |
-| 普通治理 | `installModule`/`uninstallModule` | Owner | Owner 或账户自身 | self-call 只允许 Hook 白名单中的治理 selector；Hook 不能被卸载 |
+| 普通治理 | `installModule`/`uninstallModule` | Owner | Owner 或账户自身 | self-call 只允许治理 selector 白名单（判据由 `ExecutionDecoder` 统一实现，账户准入与 Hook 共用）；Hook 不能被卸载 |
 | 赎回治理 | `initiate/cancel/completeRedemption` | Owner | Owner 或账户自身 | 状态机改变后由 Hook 读取紧凑赎回状态 `riskState` |
 | 赎回成熟 | `matureRedemption` | 无（仅校验到期时间） | 任意地址 | 只推进 Pending → Redeemable，不转移资产 |
 
-账户没有 fallback 资产执行入口，未知 selector 不能被转发。在风控生效期间（Active / RedemptionPending / Redeemable），资产调用只接受直接 ETH call 和已配置 ERC-20 `transfer(address,uint256)`；这里“已配置”指该账户在该资产上的金额与频率策略已启用，未启用资产在检查阶段以 `PolicyMissing` 失败。这是**策略期条件**，不是永久的资产准入：进入 Redeemed 后账户不再调用 Hook，策略层完全不参与，从未配置过的 ERC-20 也能转出，此时仍生效的只有 execution mode 白名单、单笔编码长度和 ERC-20 返回值形状三项约束。
+账户没有 fallback 资产执行入口，未知 selector 不能被转发。在风控生效期间（Active / RedemptionPending / Redeemable），资产调用只接受直接 ETH call 和已配置 ERC-20 `transfer(address,uint256)`；这里“已配置”指该账户在该资产上的金额与频率策略已启用，未启用资产在检查阶段以 `PolicyMissing` 失败。这是**策略期条件**，不是永久的资产准入：进入 Redeemed 后账户不再调用 Hook，策略层完全不参与，从未配置过的 ERC-20 也能转出。Redeemed 后仍生效的约束有四项：execution mode 白名单、单笔编码长度、**调用形状准入**（`target != address(0)`、空 calldata 只能携带 ETH、非空 calldata 只能是严格 68 字节的 `transfer`、ERC-20 子调用 `value` 必须为 0、金额不得为 0），以及 ERC-20 返回值形状。前三项由账户侧准入在调用 Hook 之前完成，不随赎回旁路。
 
 ## 5. 结构图
 
@@ -143,6 +143,7 @@ sequenceDiagram
     A-->>E: validation result + prefund
     E->>A: executeUserOp / canonical execute
     A->>A: isRiskBypassed()?
+    A->>A: 准入：mode 白名单 + 解码 + 调用形状（始终执行）
     alt 非 Redeemed
     A->>H: preCheck(sender, value, encoded mode/calls)
     H->>A: read Active/Pending/Redeemed state
@@ -161,9 +162,11 @@ sequenceDiagram
 
 账户必须让普通 `execute`、`executeUserOp` 和已安装 Executor 入口都调用同一个内部 `_executeWithRisk`。不能仅在前端或某一 ABI 方法上调用 Hook。
 
-按上图可数出的次数：一批交易在非 Redeemed 状态下对 Hook 只有 **2 次回调**（`preCheck` 1 次、`postCheck` 1 次），批内子调用不各自触发一对回调；`executeWithRisk` 内 `preCheck` 只调用一次 `checkBatch`，`checkBatch` 再对每个参与计量的子调用各做 3 次策略检查（Denylist → Amount → Frequency），因此策略检查次数为 3 × 参与计量子调用数，且全部发生在任何目标调用之前。治理 self-call 不计入计量；整批均为治理 self-call 时为 0 次策略检查。空数组在此前的解码阶段即 revert `EmptyExecutionBatch`。
+按上图可数出的次数：一批交易在解码与准入之后才进入 Hook。非 Redeemed 状态下对 Hook 只有 **2 次回调**（`preCheck` 1 次、`postCheck` 1 次），批内子调用不各自触发一对回调；`_executeWithRisk` 内 `preCheck` 只调用一次 `checkBatch`，`checkBatch` 再对每个参与计量的子调用各做 3 次策略检查（Denylist → Amount → Frequency），因此策略检查次数为 3 × 参与计量子调用数，且全部发生在任何目标调用之前。治理 self-call 不计入计量；整批均为治理 self-call 时为 0 次策略检查。空数组在准入阶段的解码中即 revert `EmptyExecutionBatch`，不产生任何 Hook 回调与策略检查。
 
-**旁路判定在账户侧**：`_executeWithRisk` 先读取账户自身的 `isRiskBypassed()`（`redemptionState == Redeemed`），旁路成立时**完全不调用 Risk Hook**。因此 Hook 自身不可用时，已赎回账户仍能完成转账；未赎回账户仍强制经过 Hook 与三条策略。`RiskControlHook` 内部保留同一判据的旁路分支，用于纵深防御和直接调用 Hook 的场景，两处判据必须始终一致。
+**准入在账户侧且先于 Hook**：`_executeWithRisk` 的顺序是 `isRiskBypassed()` → `decodeMemory`（mode 白名单、单笔编码长度、批量非空）→ Executor 专属限制 → `requireAdmissible`（调用形状）→ `preCheck` → 目标调用 → `postCheck`。前四步无条件执行，因此形状非法的交易不会走到 Hook，也不会因为赎回旁路而放行。
+
+**旁路判定在账户侧**：`_executeWithRisk` 先读取账户自身的 `isRiskBypassed()`（`redemptionState == Redeemed`），旁路成立时**完全不调用 Risk Hook**。因此 Hook 自身不可用时，已赎回账户仍能完成转账；未赎回账户仍强制经过 Hook 与三条策略。旁路只覆盖 Hook 与策略，不覆盖准入：已赎回账户提交形状非法的调用，仍然在账户侧被拒绝。`RiskControlHook` 内部保留同一判据的旁路分支，用于纵深防御和直接调用 Hook 的场景，两处判据必须始终一致。
 
 ## 7. Hook 前置/后置校验
 
@@ -171,9 +174,9 @@ sequenceDiagram
 
 - single call + revert-on-error；
 - batch call + revert-on-error；
-- 每个子调用为直接 ETH 转账，或指向已配置 token 的 `transfer(address,uint256)`（该判定只在调用 Hook 的阶段执行；Redeemed 后账户不调用 Hook，因此不适用于已赎回账户）。
+- 每个子调用为直接 ETH 转账，或指向 token 的 `transfer(address,uint256)`；调用形状本身已由账户侧准入判定，Hook 这里处理的是"该形状对应的资产是否已配置、是否命中策略"。
 
-以下调用在 `preCheck` 阶段失败：staticcall、delegatecall、try-mode、未知 mode、未知 selector、`transferFrom`、任意聚合器/回调 token、未配置 token、非白名单账户自调用和不满足 denylist/额度/窗口的调用。账户自身的 `initiate/cancel/mature/completeRedemption`、`installModule` 和 `uninstallModule` selector 可以作为治理 self-call 进入账户自己的权限检查；这不等同于允许任意 self-call。当前批量执行是 fail-on-error，Hook 按子调用顺序检查并更新计数，任何后续失败都会使整个交易和前置状态回滚，`postCheck` 不承担部分成功补偿。
+失败分两处发生，不要混为一谈。**账户侧准入（Hook 之前，赎回后仍生效）**拒绝：未知或不受支持的 execution mode（含 staticcall、delegatecall、try-mode）、单笔编码不足 52 字节、空批量、`target == address(0)`、空 calldata 且 `value == 0`、任何非 `transfer(address,uint256)` 的 selector（含 `transferFrom`、`approve`）、`transfer` 编码不是 68 字节、ERC-20 子调用携带 `value`、金额为 0，以及非治理 self-call。**`preCheck`（仅非 Redeemed）**拒绝：未配置 token（`PolicyMissing`）、不满足 denylist、超出金额限额或窗口次数的调用。账户自身的 `initiate/cancel/mature/completeRedemption`、`installModule` 和 `uninstallModule` selector 可以作为治理 self-call 进入账户自己的权限检查；这不等同于允许任意 self-call。当前批量执行是 fail-on-error，Hook 按子调用顺序检查并更新计数，任何后续失败都会使整个交易和前置状态回滚，`postCheck` 不承担部分成功补偿。
 
 实现细节区分两种 `value`：目标子调用的 ETH 数量保存在 `Execution.value` 并用于实际目标调用；当前 Account/Hook 传给 `ExecutionDecoder.contextFor` 的 `value` 是外层账户调用的 `msg.value`，写入 `RiskContext.value`。三个内置策略使用解析后的 `context.amount` 进行资产计量，`RiskContext.value` 不作为单个子调用金额使用。
 

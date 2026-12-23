@@ -35,7 +35,7 @@
 - 覆盖 Account 的普通执行、UserOperation 执行和明确允许的模块路径。
 - 对未知 selector、delegatecall、staticcall、复杂 token 和未配置资产 fail-closed。
 
-阶段门槛：T-01–T-09、T-20、T-21a–T-21c 的实际结果；入口覆盖证明与负向测试。
+阶段门槛：T-01–T-09、T-20、T-21a–T-21c 的实际结果；入口覆盖证明与负向测试。形状准入（含赎回后仍被拒绝的形状）由 T-38a–T-38h 单独证明，与策略类用例分开签核。
 
 技术依赖：已完成的账户基线、ERC-7579 Hook 接口、ERC-20 mock/token fixtures、Foundry unit/integration 测试工具。
 

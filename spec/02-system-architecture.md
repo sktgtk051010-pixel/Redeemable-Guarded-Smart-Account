@@ -141,19 +141,26 @@ sequenceDiagram
     V-->>A: validationData
     A-->>E: validation result + prefund
     E->>A: executeUserOp / canonical execute
+    A->>A: isRiskBypassed()?
+    alt 非 Redeemed
     A->>H: preCheck(sender, value, encoded mode/calls)
     H->>A: read Active/Pending/Redeemed state
     H->>PM: checkBatch(account, caller, value, mode, executions)
     PM->>PM: Denylist -> Amount -> Frequency
     H-->>A: hookData, or revert
+    end
     A->>T: single call or fail-on-error batch
     T-->>A: return data / revert
+    alt 非 Redeemed
     A->>H: postCheck(hookData)
     H-->>A: account identity check
+    end
     A-->>E: execution result
 ```
 
 账户必须让普通 `execute`、`executeUserOp` 和已安装 Executor 入口都调用同一个内部 `_executeWithRisk`。不能仅在前端或某一 ABI 方法上调用 Hook。
+
+**旁路判定在账户侧**：`_executeWithRisk` 先读取账户自身的 `isRiskBypassed()`（`redemptionState == Redeemed`），旁路成立时**完全不调用 Risk Hook**。因此 Hook 自身不可用时，已赎回账户仍能完成转账；未赎回账户仍强制经过 Hook 与三条策略。`RiskControlHook` 内部保留同一判据的旁路分支，用于纵深防御和直接调用 Hook 的场景，两处判据必须始终一致。
 
 ## 7. Hook 前置/后置校验
 

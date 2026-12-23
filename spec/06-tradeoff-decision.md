@@ -191,3 +191,13 @@
 - **限制**：接口从 1 个 queue 入口变成 3 个，事件参数携带段标记；需要整体暂停某资产时必须走整体入口并同时给出两个结构体。`enabled == false` 表示该资产不再通过风控检查（不是跳过限额），必须在文档和用户指南中显式说明。待生效唯一性要求运维在替换配置前先 `cancelLimitPolicyUpdate`，多一步但避免静默替换。
 - **安全影响**：消除了“调整一条规则导致另一条规则归零”的拒绝服务面，也消除了“收紧配置在延迟窗口内被更宽松配置悄悄替换”的治理面。残余风险转为 PolicyAdmin 自身的权限信任边界（见 ADR-017）。
 - **重新评估**：若将来支持按策略段独立延迟或按策略段审计视图，可在此基础上为每个段引入独立 pending 槽位；但必须保持“段之间不互相写入”这一不变式。
+
+## ADR-020：赎回旁路判定上移到账户侧，不引入摘钩入口
+
+- **背景**：Redeemed 旁路原本只写在 `RiskControlHook.preCheck` 内部，而 `_executeWithRisk` 无条件调用 `preCheck`、没有 try/catch、没有零地址判断。后果是：策略/配置层恒拒可以通过赎回救回（Hook 内部跳过策略），但**Hook 自身每次 revert 时，连已赎回账户也无法转账**，资产永久冻结且无第三方恢复主体（`_riskHook` 一次绑定、无 setter、`onUninstall` 恒 revert）。
+- **备选**：A. 只收窄文档，明确“只保证能完成赎回、不保证能转出”；B. 新增 `detachRiskHook()` 不可逆逃生门；C. 把旁路判定上移到账户侧，Redeemed 后完全不调用 Hook。
+- **采用**：C。`AccountExecutionGuard` 新增抽象 `_isRiskBypassed()`，`_executeWithRisk` 先判定，旁路成立时不调用 `preCheck`/`postCheck`；`GuardedSmartAccount` 实现为 `RedemptionManager.isRiskBypassed()`（`redemptionState == Redeemed`）。`RiskControlHook` 内部保留同判据分支作纵深。不新增 setter、不新增存储字段。
+- **理由**：赎回本来就等于“放弃风控”（ADR-004），把这一既成事实从“依赖 Hook 配合”改为“账户自己执行”，不扩大任何权限面——`Redeemed` 只能由 Owner 走完时间锁到达。B 会在不可升级内核里永久留下一个“零 Hook”放行状态，是这类项目中最贵的风险；A 则让“赎回＝退出”的承诺在 Hook 故障时失效。
+- **限制**：旁路判据出现在两处（账户侧 + Hook 侧），必须由测试固化一致性并保持“两处都只认 `redemptionState == Redeemed`”。INV-01 表述收窄为“非 Redeemed 状态下所有出口必须经过 Hook”。未赎回账户在 Hook 恒失败时仍然无法转出，这一残余风险保留在 RSK-13b。
+- **安全影响**：不新增可被调用的入口，不改变 Owner/Executor 权限，不改变模块生命周期；Executor 在 Redeemed 后依旧被 `ExecutorDisabledAfterRedemption` 拒绝（旁路只放开 Owner 路径）。
+- **重新评估**：若未来支持“赎回后重新纳入风控”或可升级内核，需要重新定义旁路状态与 Hook 重新绑定的语义；当前版本不提供任何重新启用路径。

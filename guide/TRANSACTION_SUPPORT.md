@@ -17,6 +17,8 @@ Batch 使用 `Execution[]` ABI 编码，每个元素都必须满足相同规则�
 | --- | --- | --- | --- | --- | --- | --- |
 | ETH 原生转账 | 支持非零目标、空 calldata、正 value | 是 | `NativeTransfer` | denylist、金额和频次检查后执行 | `test/unit/account/GuardedSmartAccount.t.sol`、`test/fuzz/RiskPolicyFuzz.t.sol` | 已支持且已验证 |
 | ERC-20 `transfer` | 只支持严格 68-byte ABI 形状和严格 `bool true` 返回 | 是 | `ERC20Transfer` | Token 地址作为 asset，recipient 和 amount 进入策略 | `test/unit/account/AccountExecutionGuard.t.sol`、`test/integration/PolicyEngineIntegration.t.sol` | 已支持且已验证 |
+| ERC-20 返回值不合规（无返回、非 32 字节、返回 `false`） | 运行时 revert | 是（策略已通过后失败） | `ERC20Transfer` | `AccountExecutionGuard.CallFailed`，整笔交易回滚，计数不落账 | `test_RevertWhen_ERC20ReturnsNoData`、`test_RevertWhen_ERC20ReturnsMalformedData`、`test_TokenReturnValueIsStrict` | 明确拒绝且已验证 |
+| ERC-20 语义异常（fee-on-transfer、rebasing、返回 `true` 但未转移） | 形状合规即被接受，运行时**无法识别** | 是 | `ERC20Transfer`，按名义 `amount` 记账 | 不设运行时拒绝；由部署清单与支持矩阵排除，不保证收款人实收等于名义值 | 无链上断言（现有用例只覆盖返回值形状） | 未纳入支持矩阵，不得表述为「已拒绝」 |
 | ERC-20 `approve` | 不支持 | 不能进入有效 Policy context | 否 | 非 `transfer` selector 被 `UnsupportedCallShape` 拒绝 | `test/unit/libraries/ExecutionDecoder.t.sol` | 明确拒绝 |
 | ERC-20 `transferFrom` | 不支持 | 不能进入有效 Policy context | 否 | 任意非 `transfer` Token calldata 被拒绝 | `test/unit/libraries/ExecutionDecoder.t.sol` | 明确拒绝 |
 | Batch | 支持 canonical ETH/ERC-20 元素；Owner/账户自身路径可按规约处理治理 self-call | 是 | 逐元素检查；治理元素跳过资产策略 | 成功路径、目标失败、denylist/金额/频次失败和 Executor self-call 均要求整批回滚 | `test/unit/account/GuardedSmartAccount.t.sol`、`test/security/HookBypass.t.sol` | 基础及主要失败路径已验证；真实 EntryPoint Batch 仍需补充 |
@@ -41,6 +43,10 @@ Batch 使用 `Execution[]` ABI 编码，每个元素都必须满足相同规则�
 ### `approve` 和 `transferFrom`
 
 这两个操作可能改变后续资产控制权或代表第三方转移资产，但当前账户无法解析它们的授权含义，也没有对 allowance 或后续 `transferFrom` 做风险计量。因此它们被拒绝，而不是被标记为安全支持。
+
+### fee-on-transfer 与 rebasing 代币
+
+这两种语义与 `approve` 不同：**它们不会在运行时被拒绝，账户也不可能识别**。账户只校验 `transfer` 返回的是不是 32 字节 `bool true`，转账成功后按调用参数里的名义 `amount` 记账。因此当代币收取转账手续费或按余额自动 rebase 时，账户的窗口计数仍然只等于名义金额，收款人实收可能更少，账户余额也可能与账面统计不一致。处理方式是部署时把这类代币排除在支持清单之外，而不是依赖链上拦截。把这类代币写成“已拒绝”属于错误表述：现有用例只覆盖返回值形状，没有任何 fee-on-transfer 或 rebasing 的行为断言。
 
 ### Batch
 

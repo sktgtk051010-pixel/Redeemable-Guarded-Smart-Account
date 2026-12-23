@@ -19,7 +19,7 @@ contract AccountExecutionGuardTest is AccountFixture {
         _setUpAccount(11);
     }
 
-    // 测试 ERC-20 不返回数据时转账被拒绝
+    // 测试 ERC-20 不返回数据时转账被拒绝，且不留下窗口计数
     function test_RevertWhen_ERC20ReturnsNoData() public {
         MockNoReturnToken tokenWithoutReturn = new MockNoReturnToken();
         tokenWithoutReturn.mint(address(account), 10 ether);
@@ -28,9 +28,11 @@ contract AccountExecutionGuardTest is AccountFixture {
         vm.expectRevert(abi.encodeWithSelector(AccountExecutionGuard.CallFailed.selector, bytes("")));
         vm.prank(owner);
         account.execute(SINGLE_MODE, _singleToken(address(tokenWithoutReturn), recipient, 1 ether));
+
+        _assertNoWindowUsageConsumed(address(tokenWithoutReturn));
     }
 
-    // 测试 ERC-20 返回格式错误时转账被拒绝
+    // 测试 ERC-20 返回格式错误时转账被拒绝，且不留下窗口计数
     function test_RevertWhen_ERC20ReturnsMalformedData() public {
         MockMalformedToken malformed = new MockMalformedToken();
         _configurePolicy(account, address(malformed), 10 ether, 20 ether, 2);
@@ -38,6 +40,16 @@ contract AccountExecutionGuardTest is AccountFixture {
         vm.expectRevert(abi.encodeWithSelector(AccountExecutionGuard.CallFailed.selector, abi.encode(bytes(""))));
         vm.prank(owner);
         account.execute(SINGLE_MODE, _singleToken(address(malformed), recipient, 1 ether));
+
+        _assertNoWindowUsageConsumed(address(malformed));
+    }
+
+    // 断言失败的 token 转账没有消耗金额或次数窗口
+    function _assertNoWindowUsageConsumed(address asset) private view {
+        (PolicyTypes.AmountPolicy memory amountPolicy, PolicyTypes.FrequencyPolicy memory frequencyPolicy) =
+            policyManager.assetPolicies(address(account), asset);
+        assertEq(amountPolicy.spentInWindow, 0);
+        assertEq(frequencyPolicy.txCount, 0);
     }
 
     // 测试重入目标不能再次取得账户执行权限

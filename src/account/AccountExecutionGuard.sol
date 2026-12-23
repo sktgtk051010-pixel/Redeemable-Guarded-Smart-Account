@@ -18,6 +18,15 @@ abstract contract AccountExecutionGuard {
     function _riskHookAddress() internal view virtual returns (address);
 
     /**
+     * @notice 返回账户是否已进入赎回后的风险策略旁路状态。
+     * @dev 由具体账户合约 override 读取账户自身的赎回状态。
+     *      该判据与 RiskControlHook 内部的旁路判据必须始终一致（`redemptionState == Redeemed`）；
+     *      旁路成立时账户完全不调用 Risk Hook，因此 Hook 自身不可用时已赎回账户仍能完成转账。
+     * @return 账户是否已进入风险策略旁路状态
+     */
+    function _isRiskBypassed() internal view virtual returns (bool);
+
+    /**
      * @notice 校验已安装 Executor 的执行列表。
      * @dev 具体账户必须在公共解码结果上增加 Executor 专属限制，避免再次解码原始 calldata。
      * @param executions 已由 ExecutionDecoder 解码的执行列表
@@ -50,8 +59,14 @@ abstract contract AccountExecutionGuard {
         internal
         returns (bytes[] memory returnData)
     {
-        bytes memory hookData =
-            IERC7579Hook(_riskHookAddress()).preCheck(caller, msg.value, abi.encode(mode, executionCalldata));
+        // 旁路判定放在账户侧：Redeemed 后完全不触碰 Risk Hook，
+        // 因此 Hook 自身不可用时已赎回账户仍能完成转账（赎回状态机不经过 Hook，可独立推进）。
+        bool bypassed = _isRiskBypassed();
+        bytes memory hookData;
+        if (!bypassed) {
+            hookData = IERC7579Hook(_riskHookAddress()).preCheck(caller, msg.value, abi.encode(mode, executionCalldata));
+        }
+
         Execution[] memory executions = ExecutionDecoder.decodeMemory(mode, executionCalldata);
         if (fromExecutor) _validateExecutorExecutions(executions);
         returnData = new bytes[](executions.length);
@@ -60,7 +75,9 @@ abstract contract AccountExecutionGuard {
             returnData[i] = _performCall(executions[i].target, executions[i].value, executions[i].callData);
         }
 
-        IERC7579Hook(_riskHookAddress()).postCheck(hookData);
+        if (!bypassed) {
+            IERC7579Hook(_riskHookAddress()).postCheck(hookData);
+        }
     }
 
     /**

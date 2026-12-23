@@ -35,13 +35,13 @@
 - 覆盖 Account 的普通执行、UserOperation 执行和明确允许的模块路径。
 - 对未知 selector、delegatecall、staticcall、复杂 token 和未配置资产 fail-closed。
 
-阶段门槛：T-01–T-09、T-20、T-21 的实际结果；入口覆盖证明与负向测试。
+阶段门槛：T-01–T-09、T-20、T-21a–T-21c 的实际结果；入口覆盖证明与负向测试。
 
 技术依赖：已完成的账户基线、ERC-7579 Hook 接口、ERC-20 mock/token fixtures、Foundry unit/integration 测试工具。
 
 预期交付：RiskControlHook、PolicyManager、三个独立策略、账户执行适配层、资产解析器、事件/错误定义和基础集成测试。
 
-验收标准：正常交易成功，denylist/超额/高频/未知调用失败；所有受支持入口都能证明经过 Hook。
+验收标准：正常交易成功，denylist/超额/高频/未知调用失败；所有受支持入口都能证明在非 Redeemed 状态下经过 Hook。
 
 主要风险：ERC-20 非标准返回值、批量聚合计量错误、遗漏执行入口、Hook 回调重入或规则配置的单位不一致。
 

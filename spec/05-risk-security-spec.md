@@ -10,17 +10,18 @@
 | --- | --- | --- | --- | --- | --- |
 | RSK-01 Owner 签名泄露 | 攻击者获得有效 Owner 私钥 | 可签名合法 UserOp，可能排队赎回或按当前规则转账 | 所有规则在链上；赎回必须等待；无即时 Hook 卸载 | T-15,T-22 | 等待期结束后仍可能旁路；不是私钥恢复 |
 | RSK-02 赎回被滥用 | 具备 Owner 权限的攻击者发起 redemption | 保护状态最终变 Redeemed | 固定非零 delay；Pending/Redeemable 仍检查；事件可观察 | T-13,T-14,T-15 | 当前权限模型无法区分“合法 Owner”与 Owner 私钥失陷 |
-| RSK-03 Hook 绕过 | 攻击者寻找未覆盖入口、fallback 或自调用 | 受保护资产转出 | 统一 `_executeWithRisk`；拒绝未知入口和 fallback 资产执行 | T-01,T-02,T-05,T-11 | 所有当前资产入口统一进入 Hook；Fallback 类型 3 明确不支持 |
+| RSK-03 Hook 绕过 | 攻击者寻找未覆盖入口、fallback 或自调用 | 受保护资产转出 | 统一 `_executeWithRisk`；拒绝未知入口和 fallback 资产执行 | T-01,T-02,T-05,T-11 | 所有当前非 Redeemed 资产入口统一进入 Hook；Redeemed 后按 ADR-020 由账户侧旁路；Fallback 类型 3 明确不支持 |
 | RSK-04 未授权模块卸载 | Owner/Executor/恶意模块触发 uninstall | 风控模块被移除 | Protected Hook 永久拒绝普通 uninstall；无自动卸载 | T-10,T-11,T-12 | 账户内核漏洞或未来升级可能改变语义 |
 | RSK-05 恶意 Executor | 任意地址伪造 `executeFromExecutor`，或已安装 Executor 构造账户 self-call | 未经 Owner 签名的资产操作、赎回或模块治理 | 只允许经 Owner/self 安装并登记的 Executor；Executor 不能调用账户自身，且 Redeemed 后完全失效 | T-12,T-16 | Executor 代码属于账户部署方的信任边界；账户仍强制执行 Hook 和三类策略 |
 | RSK-06 自调用/批量治理绕过 | 已授权账户操作嵌套 install/uninstall/execute | 绕过单函数 caller 检查 | Owner 合法治理路径与 Executor 资产路径分离；Executor 入口拒绝账户 self-call，批量中混入 self-call 也整体失败 | T-11,T-12 | 复杂 delegatecall 不在支持范围 |
 | RSK-07 Delegatecall | 目标代码在账户存储上下文执行 | 存储破坏、权限提升、资产转移 | 当前实现直接拒绝 delegatecall | T-03,T-04 | 不支持需要 delegatecall 的协议 |
-| RSK-08 恶意 Token/回调 | 非标准 ERC-20、重入 token、fee-on-transfer、rebase | 计数错误、状态重入、资产数量与规则不一致 | 只支持已配置 token 的受限 `transfer` 形状；禁止回调/复杂行为；先更新再外调并依赖 revert 回滚 | T-18,T-20,T-21 | 兼容性低；Token 仍是外部依赖 |
-| RSK-09 Reentrancy | Hook/install/token/target 外部调用回入账户 | 赎回、计数或模块状态被重入 | `preCheck` 解析阶段无任意外部调用；当前主要依赖 Account caller 检查、Hook selector 白名单和 EVM 回滚，不宣称存在通用 reentrancy guard | T-17,T-18,T-21 | 目标/Token/模块回调仍需恶意合约测试 |
+| RSK-08 恶意 Token/回调 | 非标准 ERC-20、重入 token、fee-on-transfer、rebase | 重入尝试、返回值伪造导致的调用失败或状态不一致；fee-on-transfer/rebasing 下按名义值记账而收款人实收不等于名义值 | 只接受严格 32 字节 `bool true` 返回值，其余形状在运行时 revert；先更新计数再外调并依赖 revert 回滚；fee-on-transfer/rebasing 运行时不可判定，仅由部署清单与支持矩阵排除 | T-18,T-20,T-21a,T-21b | 不含 fee-on-transfer/rebasing 的识别能力；Token 仍是外部依赖 |
+| RSK-09 Reentrancy | Hook/install/token/target 外部调用回入账户 | 赎回、计数或模块状态被重入 | `preCheck` 解析阶段无任意外部调用；当前主要依赖 Account caller 检查、Hook selector 白名单和 EVM 回滚，不宣称存在通用 reentrancy guard | T-17,T-18,T-21b | 目标/Token/模块回调仍需恶意合约测试 |
 | RSK-10 时间锁边界 | 攻击者或用户在 `redeemAfter` 前后调用 | 过早旁路或错误拒绝 | 明确 `>=` 条件；mature/complete 状态机测试 | T-14,T-15 | 矿工/验证者时间戳有协议允许范围，延时应留余量 |
 | RSK-11 账户升级绕过 | 账户内核被替换 | 内核替换，所有不变量失效 | 当前实现不可升级，没有代理升级入口 | T-24 | 不可升级部署降低了升级绕过面，同时提高了版本迁移成本 |
 | RSK-12 频次统计异常 | 边界时间、溢出、batch 计数错误或窗口中途调参 | 限频失效或过度拒绝 | 原始单位、显式窄整数检查、固定窗口模型、开窗时固定 `windowEnd`、配置更新不清零计数和 fuzz | T-07,T-08,T-09,T-23,T-28 | 不支持滑动窗口和跨链聚合；窗口相位随首笔交易漂移 |
-| RSK-13 Hook 永久拒绝服务 | 恶意 Hook 或错误规则总是 revert | 账户资产暂时无法转出 | 保护 Hook 仍可通过 Owner 时间锁逻辑旁路；配置变更延迟且可取消 | T-19,T-20 | Owner 不可用时没有独立恢复主体 |
+| RSK-13 策略/配置层恒拒 | 恶意或错误策略配置（denylist、零额度、未配置资产）使 `_checkPolicies` 总是 revert；PolicyAdmin 丢失使错误配置无法修正 | Active / RedemptionPending / Redeemable 阶段资产无法转出 | 赎回状态机不经过 Hook（`_redemptionAuthorized`），Owner 可在时间锁成熟后完成 `completeRedemption`，此后不再调用策略；配置变更有延迟且可取消 | T-13,T-14,T-19,T-20 | 赎回前确实不可用；Owner 私钥不可用时无第三方解除 |
+| RSK-13b Hook 自身不可用 | 不可升级 Hook 的需求方代码或依赖在每次 `preCheck`/`postCheck` 中 revert（本项目自身缺陷才会导致） | Active 阶段资产无法转出；Redeemed 后仍可转出 | `_executeWithRisk` 先读账户侧 `isRiskBypassed()`，旁路成立时完全不调用 Hook（`AccountExecutionGuard.sol`）；赎回四函数不经过 Hook；Hook 地址一次绑定、不可卸载 | T-13,T-14,T-31 | 未赎回账户在 Hook 恒失败时资产无法转出，且没有第三方恢复主体；触发条件限于本项目代码缺陷或依赖永久失效 |
 | RSK-14 风控配置错误 | PolicyAdmin 设置过低或错误 denylist，或误调限额 | 过度拒绝或错误允许 | Policy update delay、旧策略继续生效、限额变更不清空窗口累计值（避免调参重复发放额度）、`resetWindow` 独立且带事件、事件和 manifest | T-19,T-22,T-28 | 配置人/Owner 仍可犯错；规则不具备价格语义；PolicyAdmin 可显式 `resetWindow` 提前发放额度，属治理信任边界 |
 | RSK-15 依赖组件失效 | EntryPoint/Bundler/Token/RPC 不可用 | 可用性、操作延迟 | 将服务依赖与资产规则分离；允许链上复核 | T-22,部署验收 | 当前工程不提供备用 Bundler/恢复服务 |
 | RSK-16 未知 selector 伪装 | 攻击者构造 ABI 短数据或相似 selector | 未解析操作绕过计量 | 长度、selector、mode、目标和返回行为全部 fail-closed | T-03,T-04,T-09 | 支持面固定为当前白名单；未知 selector 永久拒绝 |
@@ -41,6 +42,8 @@
 ### 3.3 RiskControlHook、策略与批量
 
 RiskControlHook 是外部合约，既可能被恶意实现，也可能因错误配置拒绝服务。当前 PolicyManager、DenylistPolicy、AmountLimitPolicy 和 FrequencyLimitPolicy 是独立部署合约；Hook 只负责上下文解析、治理 selector 白名单、赎回旁路和策略调用，不拥有资产权限。批量执行按子调用顺序通过 PolicyManager 调用三个策略，交易失败时依赖 EVM 原子回滚，不是先汇总后执行。
+
+旁路判定不在 Hook 内部单独成立：`AccountExecutionGuard._executeWithRisk` 先读账户侧 `isRiskBypassed()`（`redemptionState == Redeemed`），旁路成立时完全不调用 Hook。因此“策略/配置层恒拒”可以通过赎回救回，“Hook 自身每次 revert”也只影响未赎回账户——已赎回账户的转账不依赖 Hook 是否可用。代价是未赎回账户在 Hook 恒失败时确实无路可出，且没有第三方恢复主体，该残余风险记录在 RSK-13b。
 
 ### 3.4 Owner 与时间锁
 
@@ -65,5 +68,5 @@ Owner 具有高权限。时间锁提供的是可观察窗口和延迟，而不�
 | 状态 | 含义 | 当前项目实例 |
 | --- | --- | --- |
 | 已验证控制 | 源码路径有明确检查，并有对应动态测试记录 | Hook 受保护卸载、非 Redeemed 旁路、固定窗口计数 |
-| 本版本已验证范围 | 非 Fork 134 个测试和 Mainnet Fork 11 个测试通过，覆盖 canonical EntryPoint、真实 ERC-20 transfer、账户部署、UserOperation、模块、赎回、风控和多账户路径 | 外部审计、真实广播和未纳入支持矩阵的 Token/DeFi 语义属于交付范围之外 |
+| 本版本已验证范围 | 非 Fork 150 个测试通过，覆盖 canonical EntryPoint、账户部署、UserOperation、模块、赎回、风控、Hook 故障旁路和多账户路径；Fork 测试文件未随版本库提供 | 外部审计、真实广播和未纳入支持矩阵的 Token/DeFi 语义属于交付范围之外 |
 | 残余风险 | 即使测试通过仍由权限模型或外部依赖保留 | Owner 私钥失陷、EntryPoint/Bundler/Token 可用性、不可升级修复成本 |

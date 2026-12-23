@@ -367,12 +367,17 @@ contract GuardedSmartAccountTest is AccountFixture {
         assertFalse(account.supportsExecutionMode(bytes32(uint256(2) << 240)));
     }
 
-    // 测试 Token 返回值必须符合严格格式
+    // 测试 Token 返回值必须符合严格格式，且失败不留下窗口计数
     function test_TokenReturnValueIsStrict() public {
         token.setReturnMode(MockERC20.ReturnMode.False);
         vm.expectRevert(abi.encodeWithSelector(AccountExecutionGuard.CallFailed.selector, abi.encode(false)));
         vm.prank(owner);
         account.execute(SINGLE_MODE, _singleToken(address(token), recipient, 1 ether));
+
+        (PolicyTypes.AmountPolicy memory amountPolicy, PolicyTypes.FrequencyPolicy memory frequencyPolicy) =
+            policyManager.assetPolicies(address(account), address(token));
+        assertEq(amountPolicy.spentInWindow, 0);
+        assertEq(frequencyPolicy.txCount, 0);
     }
 
     // 生成测试用的 ECDSA 签名

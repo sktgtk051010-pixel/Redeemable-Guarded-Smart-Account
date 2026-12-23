@@ -447,6 +447,17 @@ contract GuardedSmartAccount is
     }
 
     /**
+     * @notice 返回账户是否已进入赎回后的风险策略旁路状态。
+     * @dev 这是 AccountExecutionGuard 要求账户提供的具体实现。
+     *      `_executeWithRisk` 在旁路成立时不再调用 Risk Hook，
+     *      因此 Hook 自身不可用不影响已赎回账户完成转账。
+     * @return 账户是否已进入风险策略旁路状态
+     */
+    function _isRiskBypassed() internal view override returns (bool) {
+        return RedemptionManager.isRiskBypassed();
+    }
+
+    /**
      * @notice 返回模块生命周期治理使用的 Owner 地址。
      * @dev 这是 ModuleLifecycleGuard 要求账户提供的具体实现，
      *      ModuleLifecycleGuard 会通过该函数检查模块管理权限。

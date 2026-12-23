@@ -129,6 +129,8 @@ contract RiskControlHook is IRiskControlHook {
 
         (bytes32 mode, bytes memory executionCalldata) = abi.decode(msgData, (bytes32, bytes));
         Execution[] memory executions = ExecutionDecoder.decodeMemory(mode, executionCalldata);
+        // 纵深防御：账户侧在 Redeemed 后已不再调用本 Hook（见 AccountExecutionGuard._executeWithRisk），
+        // 这里保留同判据的旁路，供直接调用 Hook 或旧版本账户使用；两处判据必须始终一致。
         bool bypassed = IRiskAccountView(account).riskState() == REDEMPTION_STATE_REDEEMED;
 
         if (!bypassed) {

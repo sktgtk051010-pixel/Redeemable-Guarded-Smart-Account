@@ -71,7 +71,7 @@ function isRiskBypassed() external view returns (bool);
 
 ### 2.4 赎回语义
 
-`RedemptionState` 枚举固定为 `Active`、`RedemptionPending`、`Redeemable`、`Redeemed`。`redeemAfter` 只在 Pending/Redeemable 有意义；`Redeemed` 后不可回到 Active。`completeRedemption` 采用逻辑旁路：如果当前为已到期的 Pending，函数先在同一交易内记录 Redeemable 事件，再将状态推进为 `Redeemed`；它不调用 RiskControlHook 的 `onUninstall`，Hook 在 `preCheck` 读取该状态后返回允许。当前实现不提供重新启用保护的接口，避免产生第二套时间锁语义。
+`RedemptionState` 枚举固定为 `Active`、`RedemptionPending`、`Redeemable`、`Redeemed`。`redeemAfter` 只在 Pending/Redeemable 有意义；`Redeemed` 后不可回到 Active。`completeRedemption` 采用逻辑旁路：如果当前为已到期的 Pending，函数先在同一交易内记录 Redeemable 事件，再将状态推进为 `Redeemed`；它不调用 RiskControlHook 的 `onUninstall`。赎回四函数只经 `_redemptionAuthorized`（Owner 或账户自身）授权，**不经过 Risk Hook**；`Redeemed` 之后 `_executeWithRisk` 读取账户侧 `isRiskBypassed()` 并完全不调用 Hook，Hook 内部的同判据旁路仅作纵深。当前实现不提供重新启用保护的接口，避免产生第二套时间锁语义。
 
 ### 2.5 事件
 
@@ -132,6 +132,8 @@ function isGovernanceCall(address account, bytes calldata callData) external pur
 **批量**：账户按 `Execution[]` 顺序调用 Hook 解析每个子调用；Hook 对每个资产逐项检查并更新固定窗口计数。该实现不提供独立的预扫描/汇总阶段，但交易具有原子性：任一子调用或后续检查失败，整个账户执行 revert，之前的计数更新随交易回滚。批量仍是 fail-on-error。
 
 **不支持**：`transferFrom`、approve 后再由未知合约拉取、ERC-777/带回调 token、fee-on-transfer 语义、rebasing token、NFT、DEX/Bridge/Router、任意外部 calldata、delegatecall、staticcall、try-mode 和未知 selector。
+
+**“不支持”不等于“运行时拒绝”**：两条边界必须分开描述。返回值形状不合规（无返回、非 32 字节、返回 `false`）由账户在运行时强制 revert（`AccountExecutionGuard.CallFailed`），并有对应测试；而 fee-on-transfer、rebasing、返回 `true` 但未实际转移资产的 token 在运行时**不可判定**——账户只检查 `transfer` 的返回形状，并按调用参数中的名义 `amount` 记账，不保证收款人实收等于名义值。这类资产只能通过部署清单与支持矩阵排除，不得在文档或测试报告中表述为“已被拒绝”。带回调但表现正常的 token 同样不会被拒绝，只是其回调无法重新取得账户执行权限。
 
 ### 4.4 自定义错误
 

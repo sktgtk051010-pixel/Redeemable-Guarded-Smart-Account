@@ -79,7 +79,7 @@ OwnerValidator ordinary mapping
 
 1. 记录 ERC-1967 槽位和实现地址；
 2. 设计升级者、升级时间锁和紧急取消者；
-3. 证明升级后所有执行入口仍调用 RiskControlHook；
+3. 证明升级后所有执行入口在非 Redeemed 状态下仍调用 RiskControlHook；
 4. 做 storage-layout diff、迁移脚本和回滚测试；
 5. 更新 Release Manifest、ADR 和安全边界。
 

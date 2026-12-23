@@ -160,6 +160,8 @@ sequenceDiagram
 
 账户必须让普通 `execute`、`executeUserOp` 和已安装 Executor 入口都调用同一个内部 `_executeWithRisk`。不能仅在前端或某一 ABI 方法上调用 Hook。
 
+按上图可数出的次数：一批交易在非 Redeemed 状态下对 Hook 只有 **2 次回调**（`preCheck` 1 次、`postCheck` 1 次），批内子调用不各自触发一对回调；`executeWithRisk` 内 `preCheck` 只调用一次 `checkBatch`，`checkBatch` 再对每个参与计量的子调用各做 3 次策略检查（Denylist → Amount → Frequency），因此策略检查次数为 3 × 参与计量子调用数，且全部发生在任何目标调用之前。治理 self-call 不计入计量；整批均为治理 self-call 时为 0 次策略检查。空数组在此前的解码阶段即 revert `EmptyExecutionBatch`。
+
 **旁路判定在账户侧**：`_executeWithRisk` 先读取账户自身的 `isRiskBypassed()`（`redemptionState == Redeemed`），旁路成立时**完全不调用 Risk Hook**。因此 Hook 自身不可用时，已赎回账户仍能完成转账；未赎回账户仍强制经过 Hook 与三条策略。`RiskControlHook` 内部保留同一判据的旁路分支，用于纵深防御和直接调用 Hook 的场景，两处判据必须始终一致。
 
 ## 7. Hook 前置/后置校验

@@ -179,7 +179,13 @@ function isGovernanceCall(address account, bytes calldata callData) external pur
 
 **配置变更语义**：`queueAmountPolicyUpdate` / `queueFrequencyPolicyUpdate` / `queueLimitPolicyUpdate` 与 `executeLimitPolicyUpdate` 只覆盖各自声明段的配置字段（`maxSingleAmount`、`maxWindowAmount`、`maxTxCount`、`windowSeconds`，以及整体入口的 `enabled`），**不修改 `windowEnd`，也不清零 `spentInWindow` / `txCount`**。因此窗口中途调参后：新限额立即作用于仍在进行的窗口，可用额度等于“新上限 − 已用值”；若已用值已超过新上限，当前窗口内该资产的后续支出全部 fail-closed（`WindowAlreadyExceeded` / `WindowCountAlreadyExceeded`），直到窗口滚动。清空当前窗口必须由 PolicyAdmin 显式调用 `resetWindow(account, asset)`，该入口不受 `policyDelay` 约束并发出 `WindowReset(account, asset, resetAt)` 事件；这是唯一的“重开账本”入口，普通限额调整不产生该效果。
 
-**批量**：账户按 `Execution[]` 顺序调用 Hook 解析每个子调用；Hook 对每个资产逐项检查并更新固定窗口计数。计量口径分三份：单笔上限按每个资产子调用单独比较；窗口金额按资产原始单位累加已通过子调用的金额；窗口次数按该资产子调用个数累加（每个子调用 +1）。该实现不提供独立的预扫描/汇总阶段，但交易具有原子性：任一子调用或后续检查失败，整个账户执行 revert，之前的计数更新随交易回滚。批量仍是 fail-on-error。
+**批量**：一批交易对 Hook 只有**一对回调**——`preCheck` 一次、`postCheck` 一次（Redeemed 旁路时 0 次），批内每个子调用不会各自触发一对前后回调。时序分三段，可据此数出回调与检查次数：
+
+1. `preCheck` 内：先 `decodeMemory` 校验 mode 与编码（`Execution[]` 长度为 0 时直接 revert `EmptyExecutionBatch`，不进入策略检查），再过滤治理 self-call，把剩余子调用**一次性**交给 `PolicyManager.checkBatch`。
+2. `checkBatch` 内：对每个参与计量的子调用依次执行 Denylist → Amount → Frequency 三次策略检查。因此策略检查次数 = 3 × 参与计量子调用数；若整批都是治理 self-call，则 `policyCount == 0`，整批 0 次策略检查、0 次计量。检查在**所有目标调用之前**完成，不是边执行边检查。
+3. 账户随后按 `Execution[]` 顺序执行目标调用，全部成功后调用 `postCheck` 一次；`postCheck` 只重算 `contextHash` 并校验 `account == msg.sender`，不做策略检查、不改计数。
+
+计量口径分三份：单笔上限按每个资产子调用单独比较；窗口金额按资产原始单位累加已通过子调用的金额；窗口次数按该资产子调用个数累加（每个子调用 +1）。这里没有“汇总总额”式的聚合阶段——每笔子调用按“单笔上限 + 当前窗口累加”逐笔判定。交易具有原子性：任一子调用或后续检查失败，整个账户执行 revert，之前的计数更新随交易回滚。批量仍是 fail-on-error。
 
 **不支持**：`transferFrom`、approve 后再由未知合约拉取、ERC-777/带回调 token、fee-on-transfer 语义、rebasing token、NFT、DEX/Bridge/Router、任意外部 calldata、delegatecall、staticcall、try-mode 和未知 selector。
 

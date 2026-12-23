@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.27;
 
+import {Execution} from "../../src/interfaces/AccountInterfaces.sol";
 import {PolicyTypes} from "../../src/libraries/PolicyTypes.sol";
 import {AmountLimitPolicy} from "../../src/policies/AmountLimitPolicy.sol";
 import {DenylistPolicy} from "../../src/policies/DenylistPolicy.sol";
+import {FrequencyLimitPolicy} from "../../src/policies/FrequencyLimitPolicy.sol";
 import {AccountFixture} from "../fixtures/AccountFixture.sol";
 
 contract PolicyEngineIntegrationTest is AccountFixture {
@@ -115,27 +117,33 @@ contract PolicyEngineIntegrationTest is AccountFixture {
         assertEq(token.balanceOf(recipient), 0, "denylisted token call must not move funds");
     }
 
-    // 测试后续策略失败时之前的状态变更不会持久化
-    function test_FailedLaterPolicyDoesNotPersistEarlierPolicyMutation() public {
-        policyManager.queueLimitPolicyUpdate(
-            address(account),
-            address(0),
-            true,
-            PolicyTypes.AmountInput({
-                maxSingleAmount: 1 ether, maxWindowAmount: 1 ether, windowSeconds: uint32(1 days)
-            }),
-            PolicyTypes.FrequencyInput({maxTxCount: 1, windowSeconds: uint32(1 days)})
-        );
-        vm.warp(block.timestamp + POLICY_DELAY + 1);
-        policyManager.executeLimitPolicyUpdate(address(account), address(0));
+    // 频率检查失败时前序金额累加整体回滚，且回滚后的账本仍可正常计量（不残留幽灵额度）
+    function test_FrequencyFailureRollsBackAndKeepsLedgerUsable() public {
+        vm.deal(address(account), 10 ether);
+        // 金额宽松（单笔 2 ether、窗口 5 ether），频率只允许 1 笔
+        _configurePolicy(account, address(0), 2 ether, 5 ether, 1);
 
-        vm.expectRevert(
-            abi.encodeWithSelector(AmountLimitPolicy.SingleLimitExceeded.selector, address(0), 2 ether, 1 ether)
-        );
+        Execution[] memory calls = new Execution[](2);
+        calls[0] = Execution(address(target), 1 ether, bytes(""));
+        calls[1] = Execution(address(target), 1 ether, bytes(""));
+
+        // 第一条子调用穿过金额检查并累加 spentInWindow，第二条撞上频率上限
+        vm.expectRevert(abi.encodeWithSelector(FrequencyLimitPolicy.WindowCountExceeded.selector, address(0), 2, 1));
         vm.prank(owner);
-        account.execute(SINGLE_MODE, _singleNative(address(target), 2 ether));
+        account.execute(BATCH_MODE, _batch(calls));
 
-        (PolicyTypes.AmountPolicy memory amount,) = policyManager.assetPolicies(address(account), address(0));
-        assertEq(amount.spentInWindow, 0);
+        (PolicyTypes.AmountPolicy memory amount, PolicyTypes.FrequencyPolicy memory frequency) =
+            policyManager.assetPolicies(address(account), address(0));
+        assertEq(amount.spentInWindow, 0, "amount increment must roll back");
+        assertEq(frequency.txCount, 0, "count must roll back");
+        assertEq(target.received(), 0, "no transfer may land");
+
+        // 关键断言：失败没有留下半写状态，下一笔合法交易从 0 开始只计一次
+        vm.prank(owner);
+        account.execute(SINGLE_MODE, _singleNative(address(target), 1 ether));
+        (amount, frequency) = policyManager.assetPolicies(address(account), address(0));
+        assertEq(amount.spentInWindow, 1 ether, "ledger must restart from zero");
+        assertEq(frequency.txCount, 1, "no ghost count after rollback");
+        assertEq(target.received(), 1 ether);
     }
 }

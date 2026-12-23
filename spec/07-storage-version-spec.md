@@ -103,7 +103,7 @@ OwnerValidator ordinary mapping
 | OpenZeppelin Contracts | 当前源码未导入；若后续接入以固定版本为候选 | 接入前做 API smoke test；禁止以未安装依赖描述当前实现 |
 | account-abstraction | 当前源码以本地 `AccountInterfaces.sol` 对齐 ERC-4337 v0.7 形状；`EntryPointConfig` 锁定 canonical 地址并要求链上代码 | 若后续接入官方源码，固定 commit/tag，记录 EntryPoint bytecode hash/address |
 | forge-std | 当前 submodule 的具体 tag/commit | 提交 submodule revision，不使用浮动分支 |
-| EVM | 目标网络对应版本；当前工程默认 Cancun，需确认链支持 | 编译和部署参数写入 Manifest |
+| EVM | 由 `foundry.toml` 的 `evm_version = "prague"` 决定，需确认目标链支持该版本 | 编译和部署参数写入 Manifest |
 
 以上是工程基线，不等同于当前仓库已经完成全部外部依赖锁定。当前 `src/` 使用自包含的 v0.7 形状接口；若接入官方依赖，必须先更新本表并完成 API smoke test。
 
@@ -180,7 +180,7 @@ testResultReference
   "foundryVersion": "<forge --version 原文，含 commit>",
   "optimizerEnabled": true,
   "optimizerRuns": 200,
-  "evmVersion": "cancun",
+  "evmVersion": "prague",
   "openzeppelinRevision": "not-applicable (src/ 未导入 OpenZeppelin)",
   "accountAbstractionRevision": "not-applicable (仅本地 AccountInterfaces.sol 对齐 ERC-4337 v0.7 形状)",
   "entryPointVersion": "v0.7",

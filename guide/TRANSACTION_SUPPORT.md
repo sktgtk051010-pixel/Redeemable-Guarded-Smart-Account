@@ -89,7 +89,7 @@ Owner/账户自身路径的 self-call 只对白名单治理 selector 开放，�
 
 ### Fork 真实性
 
-Fork 测试使用实际网络固定区块上的 canonical EntryPoint 代码，并在 Fork 上部署本项目自己的账户与模块。本版本 Mainnet Fork 已执行 13 个用例，覆盖真实 EntryPoint、UserOperation、账户部署、模块生命周期、赎回、风控、多账户和真实 ERC-20 transfer 路径。Fork 结果是当前版本的网络兼容性证据，不等于外部审计，也不覆盖所有真实 Token 或 DeFi 语义。
+Fork 测试使用实际网络固定区块上的 canonical EntryPoint 代码，并在 Fork 上部署本项目自己的账户与模块。`test/fork/` 下 5 个文件共 **11 个用例**（`AccountDeploymentFork` 1、`EntryPointFork` 1、`ERC20InteractionFork` 2、`RiskControlFork` 1、`UserOperationFork` 6），覆盖真实 EntryPoint、UserOperation、账户部署、风控与真实 ERC-20 transfer 路径。其中 `ERC20InteractionFork` 的两条在未配置 `MAINNET_FORK_ERC20_ADDRESS` 时以 `vm.skip` 跳过，**跳过状态不计入已验证**：只有实测 `0 skipped` 时才能说真实 Token 路径通过。Fork 结果是当前版本的网络兼容性证据，不等于外部审计，也不覆盖所有真实 Token 或 DeFi 语义。
 
 ## 4. 结论
 

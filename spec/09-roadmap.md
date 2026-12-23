@@ -74,7 +74,7 @@
 - 覆盖 direct owner execute、EntryPoint `handleOps`、account self-call governance、batch execution 和当前拒绝的 Executor 路径。
 - 生成部署参数 hash、事件日志和可复现的操作脚本，验证跨账户状态隔离。
 
-阶段门槛：T-01、T-02、T-05、T-11、T-16、T-24 的实际结果；入口覆盖、部署参数和事件顺序可复核。
+阶段门槛：T-01、T-02、T-05、T-11、T-16、T-24 的实际结果。分工固定：**T-24 只提供跨账户存储隔离证据**；入口覆盖与部署参数由 T-27 与 T-26a 负责，事件顺序与链上证据由 T-26b 负责。
 
 技术依赖：Phase 1 的账户基础、Phase 2 的 Hook 规则、EntryPoint v0.7 fixture、部署器、mock Token/Target 和链上日志工具。
 
@@ -88,7 +88,7 @@
 
 任务：
 
-- 补全 INV-01–INV-15 的 Foundry invariant 测试。
+- 为关键不变量补充 Foundry invariant/fuzz 测试；其余不变量由单元、集成与安全测试分别提供证据，不要求每条不变量各自拥有一个 invariant 套件（逐条口径见 `spec/08` §5 的“T-23 证据边界”）。
 - 执行 fuzz、重入、恶意模块、恶意 Token 和目标 revert 测试。
 - 做 storage layout/AST、bytecode hash、依赖 lockfile 和构建复现。
 - 记录 gas 报告，只陈述实测数据。

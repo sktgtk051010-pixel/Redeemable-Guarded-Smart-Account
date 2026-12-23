@@ -11,6 +11,8 @@
 
 Batch 使用 `Execution[]` ABI 编码，每个元素都必须满足相同规则。**批内至少要有 1 个元素**：编码正确的空数组（`Execution[]` 长度为 0）不是“什么都不做的成功交易”，而是直接 revert `EmptyExecutionBatch`，不执行任何转账、不消耗额度或次数。执行采用 fail-on-error 语义：任一目标失败，整笔交易回滚，不提供 try-mode 或部分成功。
 
+这两条规则由**账户侧准入**（`ExecutionDecoder.requireAdmissible`）在调用 Risk Hook 之前强制执行，与风控是否生效无关。赎回（`Redeemed`）只跳过 Hook 与三条策略，不放宽这些形状规则，因此本文件下半部分标注“明确拒绝 / 暂不支持”的调用，在赎回之后结论不变。
+
 ## 2. 支持矩阵
 
 | 交易类型 | Account 支持 | Hook 覆盖 | Policy 能识别 | 安全处理方式 | 测试证据 | 当前状态 |
@@ -20,9 +22,9 @@ Batch 使用 `Execution[]` ABI 编码，每个元素都必须满足相同规则�
 | ERC-20 返回值不合规（无返回、非 32 字节、返回 `false`） | 运行时 revert | 是（策略已通过后失败） | `ERC20Transfer` | `AccountExecutionGuard.CallFailed`，整笔交易回滚，计数不落账 | `test_RevertWhen_ERC20ReturnsNoData`、`test_RevertWhen_ERC20ReturnsMalformedData`、`test_TokenReturnValueIsStrict` | 明确拒绝且已验证 |
 | ERC-20 语义异常（fee-on-transfer、rebasing、返回 `true` 但未转移） | 形状合规即被接受，运行时**无法识别** | 是 | `ERC20Transfer`，按名义 `amount` 记账 | 不设运行时拒绝；由部署清单与支持矩阵排除，不保证收款人实收等于名义值 | 无链上断言（现有用例只覆盖返回值形状） | 未纳入支持矩阵，不得表述为「已拒绝」 |
 | 未配置 ERC-20（Active / RedemptionPending / Redeemable） | 解码与返回值形状合规即可进入策略检查 | 是 | asset 未启用 | 金额策略 `PolicyMissing(asset)` 拒绝，目标未被调用，计数不落账 | `test/unit/policies/AmountLimitPolicy.t.sol`、`test/integration/RedemptionGovernanceIntegration.t.sol` | 明确拒绝（fail-closed） |
-| 未配置 ERC-20（Redeemed 后） | 同上 | 否：账户完全不调用 Hook | 不参与 | 转账成功；此阶段只剩 mode 白名单、单笔编码长度与返回值形状三项约束，不得表述为仍受风控保护 | `test_UnconfiguredAssetIsRejectedWhileActiveAndAllowedAfterRedemption` | 允许，T-36 |
-| ERC-20 `approve` | 不支持 | 不能进入有效 Policy context | 否 | 非 `transfer` selector 被 `UnsupportedCallShape` 拒绝 | `test/unit/libraries/ExecutionDecoder.t.sol` | 明确拒绝 |
-| ERC-20 `transferFrom` | 不支持 | 不能进入有效 Policy context | 否 | 任意非 `transfer` Token calldata 被拒绝 | `test/unit/libraries/ExecutionDecoder.t.sol` | 明确拒绝 |
+| 未配置 ERC-20（Redeemed 后） | 同上 | 否：账户完全不调用 Hook | 不参与 | 转账成功；此阶段只剩 mode 白名单、单笔编码长度、调用形状准入与返回值形状四项约束，不得表述为仍受风控保护，也不得表述为可执行任意调用 | `test_UnconfiguredAssetIsRejectedWhileActiveAndAllowedAfterRedemption`、`test_RedeemedAllowsStandardTransfers` | 允许，T-36 |
+| ERC-20 `approve` | 不支持；赎回后同样不支持 | 否（形状已在账户侧被拒，Hook 不参与） | 否 | 非 `transfer` selector 被账户侧准入以 `UnsupportedCallShape` 拒绝，`Redeemed` 后结论不变 | `test/unit/libraries/ExecutionDecoder.t.sol`、`test/unit/account/ShapeAdmission.t.sol` | 明确拒绝，T-38a |
+| ERC-20 `transferFrom` | 不支持；赎回后同样不支持 | 否（形状已在账户侧被拒） | 否 | 任意非 `transfer` Token calldata 被账户侧准入拒绝，`Redeemed` 后结论不变 | `test/unit/libraries/ExecutionDecoder.t.sol`、`test/unit/account/ShapeAdmission.t.sol` | 明确拒绝，T-38b |
 | Batch | 支持 canonical ETH/ERC-20 元素；Owner/账户自身路径可按规约处理治理 self-call | 是 | 逐元素检查；治理元素跳过资产策略 | 成功路径、目标失败、denylist/金额/频次失败和 Executor self-call 均要求整批回滚 | `test/unit/account/GuardedSmartAccount.t.sol`、`test/security/HookBypass.t.sol` | 基础及主要失败路径已验证；真实 EntryPoint Batch 仍需补充 |
 | NFT `transferFrom` | 不支持 | 否 | 否 | selector 不属于 ERC-20 `transfer` | 当前 decoder/负向解析测试 | 暂不支持 |
 | NFT `safeTransferFrom` | 不支持 | 否 | 否 | 任意自定义 calldata 被拒绝 | 当前 decoder/负向解析测试 | 暂不支持 |
@@ -73,6 +75,17 @@ Batch 不是“绕过单笔策略”的通道。每个非治理元素都会进�
 ### Self-call 和模块治理
 
 Owner/账户自身路径的 self-call 只对白名单治理 selector 开放，包括赎回状态机和模块安装/卸载。Executor 路径完全禁止以账户为 target；未知 self-call、向账户发送非治理 calldata，以及试图卸载保护 Hook 都会失败。
+
+### Redeemed 之后什么变了、什么没变
+
+赎回完成只会改变一件事：**账户不再调用 Risk Hook，三条策略不再参与**。由此带来两处可见差异：
+
+- 从未配置过的 ERC-20 也能转出（策略期条件消失，见上表“未配置 ERC-20（Redeemed 后）”行）；
+- 转账不再依赖 Hook 能否正常工作（旁路判定在账户侧，Hook 恒失败时已赎回账户照样能转）。
+
+**没变的部分**：调用形状准入仍在账户侧无条件执行。因此赎回之后依然不能 `approve`、不能 `transferFrom`、不能调 NFT、不能调 DEX/DeFi、不能携带任意 calldata、不能向 `address(0)` 调用、不能发起非治理 self-call；ETH 与 ERC-20 `transfer` 的金额也仍必须非零。此外 Executor 在赎回后整体失效（`ExecutorDisabledAfterRedemption`），治理 self-call（赎回四函数、模块安装/卸载）仍然放行——否则账户连治理动作都发不出去。
+
+一句话记法：**赎回放开的是“目标与金额合不合规”，不是“允许什么形状的调用”**。证据：`test/unit/account/ShapeAdmission.t.sol`（T-38a–T-38h）覆盖上述两态对照，`test/integration/HookFailureRedemption.t.sol`（T-31）覆盖 Hook 故障下的赎回后转账。
 
 ### Fork 真实性
 

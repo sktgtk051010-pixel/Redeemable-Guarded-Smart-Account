@@ -63,11 +63,13 @@ PolicyAdmin 若也用多签，只需该多签能直接调用 PolicyManager 的�
 使用兼容工具提交交易后，账户会依次进行：
 
 1. 验证调用者或 UserOperation 签名；
-2. 解码受支持的执行模式和调用形状；
-3. 由 RiskControlHook 检查赎回状态；
+2. 由账户自己做**执行准入**：检查 execution mode、编码长度和调用形状（`target != address(0)`、空 calldata 只能携带 ETH、非空 calldata 只能是严格 68 字节的 ERC-20 `transfer`、金额非零、非治理 self-call 拒绝）；
+3. 未赎回时，由 RiskControlHook 检查赎回状态；
 4. 由 PolicyManager 调用 denylist、金额和频次策略；
 5. 允许后调用目标；
 6. 执行完成后调用 Hook 的 `postCheck`。
+
+第 2 步与风控是否生效无关，赎回后照样执行；第 3、4、6 步只在账户尚未完成赎回时执行。
 
 验证成功不等于执行成功。目标调用失败、Token 返回值不符合要求或任一策略拒绝，整笔操作都会失败。
 
@@ -77,7 +79,7 @@ PolicyAdmin 若也用多签，只需该多签能直接调用 PolicyManager 的�
 
 - 签名无效、Owner 未初始化或 UserOperation 不是由 EntryPoint 调用；
 - execution mode 不支持，例如 delegatecall、staticcall 或 try-mode；
-- calldata 不是 canonical ETH 转账或严格 ERC-20 `transfer`；
+- calldata 不是 canonical ETH 转账或严格 ERC-20 `transfer`（这条与赎回无关，赎回后仍然生效）；
 - 收款目标在 denylist 中；
 - 单笔金额超过限制；
 - 固定时间窗口内金额或次数超过限制（`WindowAmountExceeded` / `WindowCountExceeded`）；若管理员在窗口中途把上限调低到低于已用值，本窗口内会直接报 `WindowAlreadyExceeded` / `WindowCountAlreadyExceeded`，需等窗口滚动或管理员显式重开窗口；
@@ -129,6 +131,15 @@ ETH 使用原生 ETH 数量；ERC-20 使用 Token 原始单位。单笔金额超
 等待期间仍然受 Risk Hook 保护，不能通过提前完成来绕过等待期。普通模块治理也不能卸载受保护 Hook。到期只会让状态具备成熟条件，不会自动让 Hook 旁路；必须完成赎回并把账户状态写入 `Redeemed`。
 
 赎回完成后有一个实际差别值得知道：**转账不再依赖 Risk Hook 能不能正常工作**。旁路判定发生在账户自己这边——只要账户已经处于 `Redeemed`，账户就直接发起调用，不再询问 Hook。所以即使风控组件因故障每次都报错，已赎回账户照样能把钱转出去；反过来，还没完成赎回的账户仍然要经过 Hook，Hook 一直报错时转不出去，只能先走完赎回时间锁。另外，赎回放开的是 Owner 这条路径，已安装的执行器（Executor）在赎回后依旧被禁用。
+
+**赎回没有放开“能调什么函数”。** 赎回只是不再检查“目标合不合规、金额合不合规”，账户支持的调用形状仍然由账户自己在调用 Hook 之前强制检查。也就是说，赎回之后：
+
+- 仍然只能发 ETH 转账和 ERC-20 `transfer`；
+- `approve`、`transferFrom`、NFT、DEX/DeFi 调用、任意自定义 calldata 依旧会被拒绝；
+- 金额为 0 的转账、向零地址的调用依旧会被拒绝；
+- 治理动作（赎回四函数、安装/卸载模块）仍然放行，否则账户连治理都做不了。
+
+一个常见误解是把赎回理解成“变成普通 EOA”。它不是：赎回后账户仍是一个只支持两类资产转账的小型执行面，只是不再有 denylist、单笔额度和窗口次数限制。
 
 ## 9. 用户视角生命周期
 
@@ -182,11 +193,11 @@ Owner 控制执行授权、模块治理和赎回；PolicyAdmin 只负责延迟�
 
 ### 可以使用 DeFi 或 NFT 吗？
 
-当前 canonical decoder 不接受任意合约 calldata，因此不能把 DeFi、NFT 或复杂协议调用视为已支持能力。
+当前 canonical decoder 不接受任意合约 calldata，因此不能把 DeFi、NFT 或复杂协议调用视为已支持能力。赎回之后也一样：赎回只放开策略检查，不放宽调用形状（见 §8）。
 
 ### 可以取消风控吗？
 
-可以通过赎回流程退出约定的强制策略，但需要等待时间锁，不能立即完成。
+可以通过赎回流程退出约定的强制策略，但需要等待时间锁，不能立即完成。退出后账户仍然只支持 ETH 转账和 ERC-20 `transfer`，不会变成可调用任意合约的钱包。
 
 ### 限额能限制账户被扣 Gas 吗？
 

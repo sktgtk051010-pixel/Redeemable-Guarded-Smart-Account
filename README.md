@@ -135,7 +135,7 @@ stateDiagram-v2
 
 赎回的活性分为两步：`matureRedemption()` 没有权限限制，任何地址都可以在到期后推动 `RedemptionPending -> Redeemable`；最终的 `completeRedemption()` 仍要求 Owner 或账户自身调用。该权限边界是当前治理模型的明确设计：Owner 地址应使用可恢复的多签或治理合约，Owner 丢失时不会自动替代最终确认主体。
 
-赎回进入 `Redeemed` 后只跳过策略检查；它不把账户变成无权限的任意调用器，也不允许 delegatecall、未知 self-call 或未安装 Executor 绕过账户权限。
+赎回进入 `Redeemed` 后只跳过策略检查；它不把账户变成无权限的任意调用器，也不允许 delegatecall、未知 self-call 或未安装 Executor 绕过账户权限。调用形状准入（目标非零、空 calldata 仅限 ETH、非空 calldata 仅限 68 字节 `transfer`、金额非零、非治理 self-call 拒绝）由账户侧在调用 Hook 之前无条件执行，赎回前后一致；证据见 `test/unit/account/ShapeAdmission.t.sol` 与 `spec/03` §2.3。
 
 账户初始化时只写入一次 `PolicyAdmin`，当前 `GuardedSmartAccount` 和 `PolicyManager` 都没有管理员轮换接口。该地址不可轮换是当前不可升级设计的治理约束：PolicyAdmin 丢失会使策略配置无法继续变更，错误或恶意配置可能造成拒绝服务，但 PolicyAdmin 本身不能直接调用账户资产执行入口。部署时应使用预先确定且可恢复的治理地址，例如经过验证的多签合约。
 
@@ -182,7 +182,7 @@ forge test --no-match-path 'test/fork/**'
 forge test --match-path 'test/fork/*.t.sol'
 ```
 
-最近一次本地回归记录为 2026-12-23，源码基线 commit `02d06a9`、工具链 forge 1.7.1、Solc 0.8.27：`forge fmt --check`、`forge build` 与非 Fork 回归均通过；非 Fork 为 162 passed、0 failed、0 skipped（40 个 suite）。具体数字以复核命令输出为准，`spec/08` §9.1 只记录基线与命令、不再复述用例数。`test/fork/` 下的 Fork 套件已在本机以 Mainnet 区块 26630584 重跑并通过（需注入 RPC），该结果已并入 `spec/08` §9.1 基线。覆盖率必须按下方“主源码口径”读取，不能把脚本、测试夹具和 Mock 纳入主源码指标。
+最近一次本地回归记录为 2026-12-23，源码基线 commit `2b0a0ff`、工具链 forge 1.7.1、Solc 0.8.27：`forge fmt --check`、`forge build` 与非 Fork 回归均通过；非 Fork 为 173 passed、0 failed、0 skipped（41 个 suite）。具体数字以复核命令输出为准，`spec/08` §9.1 只记录基线与命令、不再复述用例数。`test/fork/` 下的 Fork 套件已在本机以 Mainnet 区块 26630584 重跑并通过（需注入 RPC），该结果已并入 `spec/08` §9.1 基线。覆盖率必须按下方“主源码口径”读取，不能把脚本、测试夹具和 Mock 纳入主源码指标。
 
 ## 当前边界
 
@@ -243,7 +243,7 @@ $ forge coverage --report summary --no-match-path 'test/fork/**' --no-match-cove
 - `--no-match-path 'test/fork/**'`：不运行需要外部 RPC 的 Fork 测试。
 - `--no-match-coverage '^(script/|test/)'`：只隐藏覆盖率报告中的脚本和测试文件，保留测试对它们依赖的执行过程。
 
-项目发布时使用 `src/` 主源码覆盖率作为正式指标，并保留完整仓库汇总作为附录诊断信息。不能平均各合约的百分比；应按 Foundry 输出的“已覆盖数量/总数量”加权计算。最近一次非 Fork 运行的 `src/` 主源码口径为：Lines `692/702 = 98.58%`、Statements `795/828 = 96.01%`、Branches `169/213 = 79.34%`、Functions `154/154 = 100.00%`。这些数字描述代码执行情况，不等于安全审计或不变量覆盖证明。
+项目发布时使用 `src/` 主源码覆盖率作为正式指标，并保留完整仓库汇总作为附录诊断信息。不能平均各合约的百分比；应按 Foundry 输出的“已覆盖数量/总数量”加权计算。最近一次非 Fork 运行的 `src/` 主源码口径为：Lines `706/716 = 98.60%`、Statements `773/805 = 96.02%`、Branches `173/216 = 80.09%`、Functions `157/157 = 100.00%`。这些数字描述代码执行情况，不等于安全审计或不变量覆盖证明。
 
 ### Fork 测试
 
@@ -334,13 +334,13 @@ forge script script/deploy/DeployAll.s.sol:DeployAll --rpc-url sepolia -vvvv
 
 | 主源码文件 | Lines | Statements | Branches | Functions |
 | --- | ---: | ---: | ---: | ---: |
-| `src/account/AccountExecutionGuard.sol` | 100.00% (26/26) | 100.00% (32/32) | 100.00% (7/7) | 100.00% (3/3) |
+| `src/account/AccountExecutionGuard.sol` | 100.00% (27/27) | 100.00% (33/33) | 100.00% (7/7) | 100.00% (3/3) |
 | `src/account/GuardedAccountFactory.sol` | 100.00% (41/41) | 93.48% (43/46) | 60.00% (6/10) | 100.00% (8/8) |
 | `src/account/GuardedSmartAccount.sol` | 97.08% (133/137) | 90.45% (142/157) | 54.29% (19/35) | 100.00% (34/34) |
 | `src/governance/ModuleLifecycleGuard.sol` | 100.00% (17/17) | 100.00% (27/27) | 100.00% (10/10) | 100.00% (3/3) |
-| `src/hooks/RiskControlHook.sol` | 95.95% (71/74) | 97.00% (97/100) | 70.83% (17/24) | 100.00% (12/12) |
+| `src/hooks/RiskControlHook.sol` | 95.65% (66/69) | 96.43% (81/84) | 70.83% (17/24) | 100.00% (11/11) |
 | `src/libraries/EntryPointConfig.sol` | 100.00% (3/3) | 100.00% (4/4) | 100.00% (1/1) | 100.00% (1/1) |
-| `src/libraries/ExecutionDecoder.sol` | 98.00% (98/100) | 96.97% (128/132) | 77.78% (14/18) | 100.00% (19/19) |
+| `src/libraries/ExecutionDecoder.sol` | 98.31% (116/118) | 98.12% (157/160) | 85.71% (18/21) | 100.00% (23/23) |
 | `src/policies/AmountLimitPolicy.sol` | 100.00% (40/40) | 100.00% (36/36) | 87.50% (14/16) | 100.00% (9/9) |
 | `src/policies/DenylistPolicy.sol` | 100.00% (19/19) | 94.12% (16/17) | 87.50% (7/8) | 100.00% (7/7) |
 | `src/policies/FrequencyLimitPolicy.sol` | 100.00% (36/36) | 100.00% (32/32) | 84.62% (11/13) | 100.00% (9/9) |
@@ -348,7 +348,7 @@ forge script script/deploy/DeployAll.s.sol:DeployAll --rpc-url sepolia -vvvv
 | `src/redemption/RedemptionManager.sol` | 100.00% (42/42) | 94.44% (34/36) | 87.50% (14/16) | 100.00% (11/11) |
 | `src/redemption/RedemptionTimelock.sol` | 100.00% (7/7) | 100.00% (9/9) | 100.00% (2/2) | 100.00% (2/2) |
 | `src/validators/OwnerValidator.sol` | 100.00% (41/41) | 100.00% (52/52) | 100.00% (13/13) | 100.00% (9/9) |
-| **`src/` 主源码合计（按覆盖数量加权）** | **98.58% (692/702)** | **96.01% (795/828)** | **79.34% (169/213)** | **100.00% (154/154)** |
+| **`src/` 主源码合计（按覆盖数量加权）** | **98.60% (706/716)** | **96.02% (773/805)** | **80.09% (173/216)** | **100.00% (157/157)** |
 
 上表的逐合约数据来自 `forge coverage` 的 `src/` 行；最下面的 `src/` 合计不是各行百分比的平均值，而是将所有主源码合约的“已覆盖数量”和“总数量”分别相加后计算。完整 `forge coverage` 汇总还会把 `script/`、`test/fixtures/`、`test/handlers/` 和 `test/mocks/` 纳入报告分母，这些文件不是发布的主合约，且很多脚本不会在普通测试中执行，因此会拉低全仓库数字。正式发布记录应同时保留完整原始输出，但以本表的 `src/` 主源码口径作为主合约覆盖率指标。
 

@@ -182,7 +182,7 @@ forge test --no-match-path 'test/fork/**'
 forge test --match-path 'test/fork/*.t.sol'
 ```
 
-最近一次本地回归记录为 2026-12-23，源码基线 commit `c484276`、工具链 forge 1.7.1、Solc 0.8.27：`forge fmt --check`、`forge build` 与非 Fork 回归均通过；非 Fork 为 152 passed、0 failed、0 skipped（37 个 suite）。`test/fork/` 下的 Fork 套件需要注入 RPC，最近一次本地回归未执行，当次历史结果未留存 commit 与 Forge 版本，详见 `spec/08` §9.2。覆盖率必须按下方“主源码口径”读取，不能把脚本、测试夹具和 Mock 纳入主源码指标。
+最近一次本地回归记录为 2026-12-23，源码基线 commit `c484276`、工具链 forge 1.7.1、Solc 0.8.27：`forge fmt --check`、`forge build` 与非 Fork 回归均通过；非 Fork 为 158 passed、0 failed、0 skipped（37 个 suite）。`test/fork/` 下的 Fork 套件需要注入 RPC，最近一次本地回归未执行，当次历史结果未留存 commit 与 Forge 版本，详见 `spec/08` §9.2。覆盖率必须按下方“主源码口径”读取，不能把脚本、测试夹具和 Mock 纳入主源码指标。
 
 ## 当前边界
 
@@ -243,7 +243,7 @@ $ forge coverage --report summary --no-match-path 'test/fork/**' --no-match-cove
 - `--no-match-path 'test/fork/**'`：不运行需要外部 RPC 的 Fork 测试。
 - `--no-match-coverage '^(script/|test/)'`：只隐藏覆盖率报告中的脚本和测试文件，保留测试对它们依赖的执行过程。
 
-项目发布时使用 `src/` 主源码覆盖率作为正式指标，并保留完整仓库汇总作为附录诊断信息。不能平均各合约的百分比；应按 Foundry 输出的“已覆盖数量/总数量”加权计算。最近一次非 Fork 运行的 `src/` 主源码口径为：Lines `690/702 = 98.29%`、Statements `757/792 = 95.58%`、Branches `167/213 = 78.40%`、Functions `154/154 = 100.00%`。这些数字描述代码执行情况，不等于安全审计或不变量覆盖证明。
+项目发布时使用 `src/` 主源码覆盖率作为正式指标，并保留完整仓库汇总作为附录诊断信息。不能平均各合约的百分比；应按 Foundry 输出的“已覆盖数量/总数量”加权计算。最近一次非 Fork 运行的 `src/` 主源码口径为：Lines `692/702 = 98.58%`、Statements `759/792 = 95.83%`、Branches `169/213 = 79.34%`、Functions `154/154 = 100.00%`。这些数字描述代码执行情况，不等于安全审计或不变量覆盖证明。
 
 ### Fork 测试
 
@@ -336,8 +336,8 @@ forge script script/deploy/DeployAll.s.sol:DeployAll --rpc-url sepolia -vvvv
 | --- | ---: | ---: | ---: | ---: |
 | `src/account/AccountExecutionGuard.sol` | 100.00% (26/26) | 100.00% (32/32) | 100.00% (7/7) | 100.00% (3/3) |
 | `src/account/GuardedAccountFactory.sol` | 100.00% (41/41) | 93.48% (43/46) | 60.00% (6/10) | 100.00% (8/8) |
-| `src/account/GuardedSmartAccount.sol` | 96.35% (132/137) | 89.81% (141/157) | 51.43% (18/35) | 100.00% (34/34) |
-| `src/governance/ModuleLifecycleGuard.sol` | 94.12% (16/17) | 96.30% (26/27) | 90.00% (9/10) | 100.00% (3/3) |
+| `src/account/GuardedSmartAccount.sol` | 97.08% (133/137) | 90.45% (142/157) | 54.29% (19/35) | 100.00% (34/34) |
+| `src/governance/ModuleLifecycleGuard.sol` | 100.00% (17/17) | 100.00% (27/27) | 100.00% (10/10) | 100.00% (3/3) |
 | `src/hooks/RiskControlHook.sol` | 95.95% (71/74) | 97.00% (97/100) | 70.83% (17/24) | 100.00% (12/12) |
 | `src/libraries/EntryPointConfig.sol` | 100.00% (3/3) | 100.00% (4/4) | 100.00% (1/1) | 100.00% (1/1) |
 | `src/libraries/ExecutionDecoder.sol` | 98.00% (98/100) | 96.97% (128/132) | 77.78% (14/18) | 100.00% (19/19) |
@@ -348,7 +348,7 @@ forge script script/deploy/DeployAll.s.sol:DeployAll --rpc-url sepolia -vvvv
 | `src/redemption/RedemptionManager.sol` | 100.00% (42/42) | 94.44% (34/36) | 87.50% (14/16) | 100.00% (11/11) |
 | `src/redemption/RedemptionTimelock.sol` | 100.00% (7/7) | 100.00% (9/9) | 100.00% (2/2) | 100.00% (2/2) |
 | `src/validators/OwnerValidator.sol` | 100.00% (41/41) | 100.00% (52/52) | 100.00% (13/13) | 100.00% (9/9) |
-| **`src/` 主源码合计（按覆盖数量加权）** | **98.29% (690/702)** | **95.58% (757/792)** | **78.40% (167/213)** | **100.00% (154/154)** |
+| **`src/` 主源码合计（按覆盖数量加权）** | **98.58% (692/702)** | **95.83% (759/792)** | **79.34% (169/213)** | **100.00% (154/154)** |
 
 上表的逐合约数据来自 `forge coverage` 的 `src/` 行；最下面的 `src/` 合计不是各行百分比的平均值，而是将所有主源码合约的“已覆盖数量”和“总数量”分别相加后计算。完整 `forge coverage` 汇总还会把 `script/`、`test/fixtures/`、`test/handlers/` 和 `test/mocks/` 纳入报告分母，这些文件不是发布的主合约，且很多脚本不会在普通测试中执行，因此会拉低全仓库数字。正式发布记录应同时保留完整原始输出，但以本表的 `src/` 主源码口径作为主合约覆盖率指标。
 

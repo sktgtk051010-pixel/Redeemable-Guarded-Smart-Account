@@ -33,7 +33,7 @@ Batch 使用 `Execution[]` ABI 编码，每个元素都必须满足相同规则�
 | try-mode / 部分成功 | 不支持 | 不进入执行 | 否 | 只接受 default execution type | `test/fuzz/ExecutionDecoderFuzz.t.sol` | 明确拒绝 |
 | 账户 self-call | 只允许白名单治理 selector | 是 | 治理元素不进入资产策略 | 未知 self-call 和非治理 self-target 拒绝 | `test/unit/hooks/RiskControlHook.t.sol`、`test/security/ModuleUninstallBypass.t.sol` | 已支持且已验证 |
 | Executor 调用 | 已安装且账户未进入 `Redeemed` 的 Executor 可调用 | 是，仍进入同一 Hook 路径 | 与普通执行相同；不得以账户为 target | 未安装、账户 self-call 或 Redeemed 状态立即拒绝 | `test/unit/account/GuardedSmartAccount.t.sol`、`test/security/HookBypass.t.sol` | 已支持且已验证 |
-| Validator 安装/卸载 | 支持账户治理调用 | 不属于资产执行 | 不适用 | 只允许一个当前 Validator；回调失败整体回滚 | `test/unit/governance/ModuleLifecycleGuard.t.sol` | 已支持且已验证 |
+| Validator 安装/卸载 | 支持账户治理调用 | 不属于资产执行 | 不适用 | 一次只能有一个生效 Validator：已有 Validator 时再装第二个直接 revert，切换必须“先卸载旧的、再安装新的”两笔，不能一步替换 | `test/unit/governance/ModuleLifecycleGuard.t.sol`、`test/unit/account/GuardedSmartAccount.t.sol` | 已支持；切换顺序与间隙态见下文 |
 | Executor 安装/卸载 | 支持账户治理调用 | 不适用 | 不适用 | 安装后仍不能绕过 Hook | `test/integration/ModuleLifecycleIntegration.t.sol` | 已支持且已验证 |
 | Fallback 安装/卸载 | 不支持类型 3 模块 | 不提供 Fallback Handler 路由 | 不适用 | Account 不接受类型 3，也不会把未知 selector 转发给 Fallback | `test/unit/account/GuardedSmartAccount.t.sol` | 明确不支持 |
 | Hook 安装/卸载 | 只能绑定初始化时的保护 Hook | Hook 强制存在 | 不适用 | 受保护 Hook 不可替换、卸载或通过 self-call 移除 | `test/security/ModuleUninstallBypass.t.sol` | 已支持且已验证 |
@@ -51,6 +51,22 @@ Batch 使用 `Execution[]` ABI 编码，每个元素都必须满足相同规则�
 ### Batch
 
 Batch 不是“绕过单笔策略”的通道。每个非治理元素都会进入三种策略；金额和频次状态在整笔交易内更新。批量中任一调用失败时，之前的状态更新依赖 EVM 原子回滚恢复。
+
+计量口径要分开看：**单笔上限按每个子调用单独比较**，**窗口金额按资产原始单位累加**，**窗口次数按该资产的子调用个数累加（每个子调用 +1）**。同一批对同一资产转 2 和 3，两笔各自与单笔上限比较，窗口金额增加 5、次数增加 2；把一笔 5 拆成 2+3 并不能绕过窗口金额，只会多消耗一次次数配额。
+
+### Validator 切换：只能先卸后装
+
+账户同一时刻只有一个生效 Validator。已经有 Validator 时安装第二个会直接失败（`ModuleAlreadyInstalled`），**不存在“安装即替换”**。换 Validator 的顺序固定为两步：
+
+1. `uninstallModule(1, 旧 Validator, "")`：成功后 `validator()` 变成 `address(0)`；
+2. `installModule(1, 新 Validator, initData)`：成功后 `validator()` 指向新模块。
+
+中间存在一个“没有 Validator”的间隙，此时：
+
+- **UserOperation 一律失败**：`validateUserOp` 直接 revert `InvalidUserOperation()`，不是“签名无效”，所以 EntryPoint 整笔失败；
+- **Owner 直接调用照常可用**：`execute`、`installModule`、`uninstallModule` 走 Owner caller 判定，不经过 Validator。
+
+因此第 2 步必须由 Owner 直接调用完成。如果第 1 步是用 UserOperation 提交的，第 2 步就没法再用 UserOperation 提交了。另外，如果第 2 步的 `onInstall` 失败，账户会停在没有 Validator 的状态，需要 Owner 再调一次修复——不会因此丢资产，但期间不能收 UserOperation。
 
 ### Self-call 和模块治理
 

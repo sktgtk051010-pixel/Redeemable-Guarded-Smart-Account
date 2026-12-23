@@ -83,12 +83,26 @@ salt 派生为 `keccak256(abi.encode(owner, policyAdmin, redemptionDelay, policy
 | `initialize` | 仅 Factory initializer | 写入 Owner、Validator、Hook、PolicyManager、PolicyAdmin 和延时 | 零地址、重复初始化、延时为零、模块类型不符或策略注册失败 |
 | `execute` | EntryPoint/账户内部授权 | 由 Hook 先校验，再执行目标调用 | 未授权 caller、不支持 mode、Hook/目标失败 |
 | `executeFromExecutor` | 已安装的 Executor | 仅允许非账户目标的普通资产操作；由 Hook 和 PolicyManager 校验 | 未安装、账户 self-call、账户已 Redeemed、mode/策略/目标失败 |
-| `installModule` | Owner 或账户自身 | 允许 Validator/Executor；Hook 只能是初始化时绑定的实例 | 类型不支持、重复安装、替换受保护 Hook、回调失败 |
-| `uninstallModule` | Owner 或账户自身 | 可移除已安装的非受保护 Validator 或 Executor | Hook 永久受保护、模块不存在、回调失败 |
+| `installModule` | Owner 或账户自身 | 允许 Validator/Executor；Hook 只能是初始化时绑定的实例 | 类型不支持、重复安装（含“账户已有其它 Validator”）、替换受保护 Hook、回调失败 |
+| `uninstallModule` | Owner 或账户自身 | 可移除已安装的非受保护 Validator 或 Executor；移除当前 Validator 时 `_validator = address(0)` | Hook 永久受保护、模块不存在、回调失败 |
 | `initiateRedemption` | Owner | Active → Pending，记录 `redeemAfter` | 非 Active、延时溢出或时间参数非法 |
 | `cancelRedemption` | Owner | Pending → Active | 非 Pending 或已成熟 |
 | `matureRedemption` | 任意外部 caller | Pending → Redeemable（仅到期） | 未到期、非 Pending |
 | `completeRedemption` | Owner | 到期时先将 Pending 推进为 Redeemable，再转为 Redeemed | 未到期、已 Redeemed、Owner 无效 |
+
+#### Validator 切换顺序（不支持一步替换）
+
+账户任一时刻至多有一个生效 Validator。`_validateInstall` 在 `_currentValidator() != address(0)` 时直接 revert `ModuleAlreadyInstalled(1, 当前 Validator 地址)`，因此**“安装 B 时顺手切过去”这条路不存在**，只支持“先卸载 A、再安装 B”，而且是两笔独立交易、不具原子性。
+
+| 步骤 | 操作 | 成功后查询到的 `validator()` | 失败后查询到的 `validator()` |
+| --- | --- | --- | --- |
+| 0 | 初始态（A 在装） | `A`（A 内部 `_owners[账户] = Owner`） | — |
+| 1 | `installModule(1, B, initData)` | revert `ModuleAlreadyInstalled(1, A)` | `A`（未进入 `B.onInstall`） |
+| 2 | `uninstallModule(1, A, "")` | 先由 `A.onUninstall` 清掉自身映射，再清 `_installed[1][A]` → `address(0)` | A 的 `onUninstall` revert → 整笔回滚，仍为 `A` |
+| 3 | 间隙态 | `address(0)`；此时任何 UserOperation 的 `validateUserOp` **revert `InvalidUserOperation()`**（是 revert，不是 `SIG_VALIDATION_FAILED`，EntryPoint 会整笔失败） | — |
+| 4 | `installModule(1, B, initData)` | `B.onInstall` 成功 → `_installed[1][B] = true`、`_validator = B` | `B.onInstall` revert → 整笔回滚，**仍为 `address(0)`**，需 Owner 再调一次修复 |
+
+允许短暂无 Validator，但不会锁死账户：`installModule` / `uninstallModule` / `execute` 走 `onlyOwnerOrSelf` 与 Owner caller 判定，**不经过 Validator**。因此第 4 步必须由 Owner 直接调用完成——若第 2 步是用 UserOperation 提交的，第 4 步就无法再用 UserOperation 提交。当前版本不提供“禁止卸载最后一个 Validator”的限制，因为那会让 Validator 永远无法更换。
 
 ### 2.4 赎回语义
 
@@ -161,11 +175,11 @@ function isGovernanceCall(address account, bytes calldata callData) external pur
 
 **网络费用不计量**：`validateUserOp` 按 ERC-4337 要求向 EntryPoint 支付 `missingAccountFunds`（prefund），该调用发生在 Hook 之前、不经过 RiskControlHook，也不进入三个策略，因此不计入 `spentInWindow` / `txCount`，也不受 denylist 与额度检查约束。所以“单笔/窗口额度”只描述业务转账，不构成费用预算：账户 ETH 不足时 UserOperation 在验证阶段即失败，与额度是否充足无关。
 
-**固定窗口**：AmountPolicy 为每个 `account + asset` 保存 `windowEnd`（当前窗口的到期时刻）和 `spentInWindow`；FrequencyPolicy 为每个 `account + asset` 保存独立的 `windowEnd` 和 `txCount`。`windowEnd == 0` 表示尚未开窗：下一笔检查按当次 `windowSeconds` 写入 `windowEnd = block.timestamp + windowSeconds` 并开始累计。当 `block.timestamp >= windowEnd` 时，下一笔交易以同样方式重新开窗并清零对应累计值。不使用滑动窗口，剩余额度不结转到下一个窗口。`windowSeconds` 是“下一个窗口的长度”：修改它不会移动已经确定的当前窗口终点，新长度从下一次开窗起生效。`maxTxCount == 0` 或 `maxWindowAmount == 0` 时，该资产禁止相应外流。
+**固定窗口**：AmountPolicy 为每个 `account + asset` 保存 `windowEnd`（当前窗口的到期时刻）和 `spentInWindow`（单位＝资产原始单位之和）；FrequencyPolicy 为每个 `account + asset` 保存独立的 `windowEnd` 和 `txCount`（单位＝该资产的子调用个数）。`windowEnd == 0` 表示尚未开窗：下一笔检查按当次 `windowSeconds` 写入 `windowEnd = block.timestamp + windowSeconds` 并开始累计。当 `block.timestamp >= windowEnd` 时，下一笔交易以同样方式重新开窗并清零对应累计值。不使用滑动窗口，剩余额度不结转到下一个窗口。`windowSeconds` 是“下一个窗口的长度”：修改它不会移动已经确定的当前窗口终点，新长度从下一次开窗起生效。`maxTxCount == 0` 或 `maxWindowAmount == 0` 时，该资产禁止相应外流。
 
 **配置变更语义**：`queueAmountPolicyUpdate` / `queueFrequencyPolicyUpdate` / `queueLimitPolicyUpdate` 与 `executeLimitPolicyUpdate` 只覆盖各自声明段的配置字段（`maxSingleAmount`、`maxWindowAmount`、`maxTxCount`、`windowSeconds`，以及整体入口的 `enabled`），**不修改 `windowEnd`，也不清零 `spentInWindow` / `txCount`**。因此窗口中途调参后：新限额立即作用于仍在进行的窗口，可用额度等于“新上限 − 已用值”；若已用值已超过新上限，当前窗口内该资产的后续支出全部 fail-closed（`WindowAlreadyExceeded` / `WindowCountAlreadyExceeded`），直到窗口滚动。清空当前窗口必须由 PolicyAdmin 显式调用 `resetWindow(account, asset)`，该入口不受 `policyDelay` 约束并发出 `WindowReset(account, asset, resetAt)` 事件；这是唯一的“重开账本”入口，普通限额调整不产生该效果。
 
-**批量**：账户按 `Execution[]` 顺序调用 Hook 解析每个子调用；Hook 对每个资产逐项检查并更新固定窗口计数。该实现不提供独立的预扫描/汇总阶段，但交易具有原子性：任一子调用或后续检查失败，整个账户执行 revert，之前的计数更新随交易回滚。批量仍是 fail-on-error。
+**批量**：账户按 `Execution[]` 顺序调用 Hook 解析每个子调用；Hook 对每个资产逐项检查并更新固定窗口计数。计量口径分三份：单笔上限按每个资产子调用单独比较；窗口金额按资产原始单位累加已通过子调用的金额；窗口次数按该资产子调用个数累加（每个子调用 +1）。该实现不提供独立的预扫描/汇总阶段，但交易具有原子性：任一子调用或后续检查失败，整个账户执行 revert，之前的计数更新随交易回滚。批量仍是 fail-on-error。
 
 **不支持**：`transferFrom`、approve 后再由未知合约拉取、ERC-777/带回调 token、fee-on-transfer 语义、rebasing token、NFT、DEX/Bridge/Router、任意外部 calldata、delegatecall、staticcall、try-mode 和未知 selector。
 

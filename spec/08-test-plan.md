@@ -85,6 +85,9 @@ Date:
 | T-30 | 待生效唯一性 | 同一 account+asset 已有一条 pending 配置 | 再次用三个任意入口排队；先 `cancelLimitPolicyUpdate` 后再排队 | 重复排队 revert `PolicyUpdatePending`；取消后可正常排队且只有最后一条生效 | INV-10 | P1 | 已验证 |
 | T-31 | Hook 自身不可用 | 绑定“恒 revert Hook”的账户 | Active 阶段执行；走完赎回时间锁后再次执行；Redeemed 后调用 Executor | Active 阶段 revert `HookUnavailable`（证明 Hook 在关键路径）；Redeemed 后转账成功、`riskHook()` 保持原值；Executor 仍 `ExecutorDisabledAfterRedemption` | INV-01/08/09 | P0 | 已验证 |
 | T-32 | 名单队列唯一性 | 同一 `account + target` 已有一条待生效名单决定 | 再次排队相反值；另一目标排队；`cancel` 后重新排队并执行 | 重复排队 revert `PolicyUpdatePending` 且原项不变；不同目标互不影响；取消后新值按新的 `effectiveAt` 生效 | INV-10 | P1 | 已验证 |
+| T-33 | 合约 Owner 验签 | Owner 为 ERC-1271 合约（多签） | 分别返回 magic 值、`0xffffffff`、验签调用本身 revert | 前两种分别为 `validationData = 0` / `1`；revert 降级为 `1` 而不再向外抛出 | INV-01 | P1 | 已验证 |
+| T-34 | Validator 切换 | A 在装为当前 Validator | 直接安装不同地址 B；卸载 A 后查询并提交 UserOperation；再安装 B；另跑 B 的 `onInstall` 失败变体 | 装 B revert `ModuleAlreadyInstalled(1, A)`；卸载后 `validator() == address(0)` 且 `validateUserOp` revert `InvalidUserOperation()`；Owner 直接调用仍可转账与安装；装 B 后 `validator() == B`；`onInstall` 失败后仍为 `address(0)` 且由 Owner 直接调用修复 | INV-18 | P1 | 已验证（`test/integration/ValidatorSwitch.t.sol` 4 个用例） |
+| T-35 | 批量计量口径 | 同一批对同一资产发起多个子调用 | 转 2 与 3 两个子调用；再用三个 2 ether 子调用越过 5 ether 窗口上限 | 前者 `spentInWindow == 5`、`txCount == 2`；后者 revert `WindowAmountExceeded` 且计数回滚为 0 | INV-03 | P1 | 已验证（`test/integration/BatchMeteringIntegration.t.sol` 2 个用例） |
 | T-35 | 集成/开户初值 | 刚完成 `createAccount` 与初始化的账户，余额充足，PolicyAdmin 尚未配置 | 首笔小额 ETH 转账；排队整体配置但未到期再转一次；`execute` 生效后再转一次；另测只排 `queueAmountPolicyUpdate` 并生效后转一次 | 第一次 revert `PolicyMissing(address(0))` 且计数不变；未到期那次仍 `PolicyMissing`；生效后那次成功并开窗计数；只排金额段时仍 `PolicyMissing` | INV-01/10 | P0 | 未执行：现有 `PolicyMissing` 断言只在策略单元测试内，账户级缺少开户初值用例 |
 
 ## 6. 单元测试细分
@@ -105,6 +108,8 @@ Date:
 - `DenylistPolicy`: 目标地址与资产地址分别 denylist，queue/execute/cancel 全部走 delay，同一 `(account, target)` 已有待生效项时再次排队 revert `PolicyUpdatePending`，未配置账户和非 PolicyAdmin 失败。
 - `RiskControlHookContext`: `preCheck` 返回的完整 account/caller/value/mode/executionCalldata/contextHash/bypassed 编码、`postCheck` 的 account 约束和 contextHash 重算，以及篡改上下文失败。
 - `RedemptionState`: `Active -> RedemptionPending -> Redeemable -> Redeemed`、Pending 取消、边界时间、公开 mature、Owner-only complete，以及 Redeemed 后账户侧不再调用 Hook 但不卸载。
+- `ModuleLifecycle`: 已有 Validator 时安装第二个不同地址必须 revert `ModuleAlreadyInstalled`；卸载当前 Validator 后 `validator() == address(0)` 且 `validateUserOp` revert `InvalidUserOperation()`；重新安装后 `validator()` 指向新模块；新模块 `onInstall` 失败时保持无 Validator 且 Owner 直接调用仍可修复。
+- `BatchMetering`: 同资产 2 与 3 两子调用 → `spentInWindow == 5`、`txCount == 2`；三个 2 ether 子调用越过 5 ether 窗口上限时 revert `WindowAmountExceeded` 且计数回滚为 0，证明拆单不能绕过窗口金额。
 - `HookFailureBypass`: 绑定“恒失败 Hook”的账户在 Active 阶段执行必须 revert（证明 Hook 仍在关键路径上）；走完赎回时间锁后同一账户可正常转账且 `riskHook()` 未被改写；Redeemed 后 Executor 仍被拒（`ExecutorDisabledAfterRedemption`）。
 - `StorageIsolation`: 部署两个账户，验证账户字段、共享 Validator/Hook/PolicyManager/策略 mapping 和赎回状态互不串读；扫描源码确认没有自定义 storage slot、ERC-7201 注释或 project-authored assembly。
 
@@ -112,14 +117,15 @@ Date:
 
 | 不变量 | 直接用例 | 还需的集成证据 |
 | --- | --- | --- |
-| INV-01/06/07 | T-01、T-02、T-05、T-11、T-12、T-31 | EntryPoint `handleOps`、direct owner、account self-call、Executor selector 覆盖、Hook 恒失败时的旁路边界 |
-| INV-02/03/12 | T-03、T-04、T-06–T-09、T-21a | 单笔与 batch 的每子调用解析、未知 mode/selector fail-closed |
+| INV-01/06/07 | T-01、T-02、T-05、T-11、T-12、T-31、T-33 | EntryPoint `handleOps`、direct owner、account self-call、Executor selector 覆盖、Hook 恒失败时的旁路边界、合约 Owner 的 ERC-1271 验签 |
+| INV-02/03/12 | T-03、T-04、T-06–T-09、T-21a、T-35 | 单笔与 batch 的每子调用解析、未知 mode/selector fail-closed、同资产多子调用的金额累加与次数按子调用计数 |
 | INV-04/05/11 | T-10、T-11、T-17、T-18、T-21b | 初始化/卸载回调重入、Hook 永久拒绝卸载、模块表前后状态 |
 | INV-08/09/15 | T-13–T-15、T-22、T-31 | 时间推进、事件顺序、Owner key compromised 模型、Hook 故障下赎回后仍可转出 |
 | INV-10 | T-19、T-32 | PolicyAdmin 与 Account Owner 角色不能互相替代；限额与名单两条延迟队列都不接受二次排队覆盖 |
 | INV-13/14 | T-20、T-23、T-24 | 失败回滚、普通 storage、跨账户隔离 |
 | INV-16 | T-27 | canonical v0.7 EntryPoint 绑定：Account/Factory 构造器、部署脚本、Fork fixture 与测试替身统一要求固定地址且链上存在代码 |
 | INV-17 | T-02 | prefund 支付是 `validateUserOp` 内的裸 call，不调用 Hook、不进入三条策略、不写窗口计数 |
+| INV-18 | T-34 | 至多一个生效 Validator；已有 Validator 时装第二个必须 revert；切换为“先卸后装”两笔；间隙态 UserOperation 必须失败、Owner 直接治理路径必须可用 |
 
 本表必须覆盖 [`./04-permission-invariants.md`](./04-permission-invariants.md) 中出现的全部 INV 编号；新增或合并不变量时，同步更新本表与 §8 的验收顺序。表内每个 INV 都必须有至少一条用例的实际执行结果，缺项不得签核。
 
@@ -127,7 +133,7 @@ Date:
 
 1. 先跑 T-24 与 T-27，确认编译/依赖/Manifest 与 canonical EntryPoint 绑定，再跑单元。
 2. 再跑 T-01–T-12 的正常/负向路径（含 T-02 的 prefund 支付路径，对应 INV-17）。
-3. 再跑 T-13–T-23 状态机、恶意合约和 invariant。
+3. 再跑 T-13–T-23 状态机、恶意合约和 invariant；T-34（Validator 切换与无 Validator 间隙）与 T-35（批量计量口径）已由 `test/integration/ValidatorSwitch.t.sol`、`test/integration/BatchMeteringIntegration.t.sol` 覆盖，须随本步骤一起执行。
 4. 最后执行 T-25/T-26a；T-25 在当前阶段先做“恢复基线”：从 CI 的 `gas-snapshot` artifact 取文件、提交入库、删除 `.gitignore` 中的 `/.gas-snapshot`、把 CI 步骤改回 `--check`，之后只有审查并接受性能变化才更新基线；同时把实际 Gas 和失败记录写回项目资料。T-26b 的 tx hash 与事件属于发布阶段证据，不能在 T-26a 阶段写入。
 5. 签核前核对 §7 映射表：表中每个 INV 都必须有对应用例的实际执行结果。任一 INV 缺用例或缺结果即不得签核，也不能用覆盖率达标代替不变量验证。
 
@@ -149,8 +155,8 @@ Date:
 | --- | --- |
 | `forge fmt --check` | 通过（无输出） |
 | `forge build` | 通过，Solidity `0.8.27`；仅有本机 Foundry signature cache 写入权限警告，无编译错误 |
-| `forge test --no-match-path 'test/fork/**'` | 152 passed、0 failed、0 skipped（37 个 suite）；包含 Handler 无静默 catch、赎回状态模型、三类 Batch 子调用回滚、Hook contextHash 篡改、Hook 自身恒失败下的赎回旁路、合约 Owner 的 ERC-1271 验签（含 revert 降级）、恶意 Token 回调和 UserOperation 执行失败测试；Invariant 输出的预期无效操作 revert 保留在 Foundry 统计中 |
-| `forge coverage --report summary --no-match-path 'test/fork/**'` | 152 passed、0 failed、0 skipped；全仓库汇总为 73.31% lines、71.11% statements、55.94% branches、83.21% functions；源码过滤后的 `src/` 加权总计为 98.29% lines、95.58% statements、78.40% branches、100% functions |
+| `forge test --no-match-path 'test/fork/**'` | 158 passed、0 failed、0 skipped（39 个 suite）；包含 Handler 无静默 catch、赎回状态模型、三类 Batch 子调用回滚、Hook contextHash 篡改、Hook 自身恒失败下的赎回旁路、合约 Owner 的 ERC-1271 验签（含 revert 降级）、恶意 Token 回调和 UserOperation 执行失败测试；Invariant 输出的预期无效操作 revert 保留在 Foundry 统计中 |
+| `forge coverage --report summary --no-match-path 'test/fork/**'` | 158 passed、0 failed、0 skipped；全仓库汇总为 73.70% lines、71.40% statements、57.10% branches、83.58% functions；源码过滤后的 `src/` 加权总计为 98.58% lines、95.83% statements、79.34% branches、100% functions |
 | `forge snapshot --no-match-path 'test/fork/**'` | 未建立入库基线：`.gas-snapshot` 当前不入库，CI 只生成并上传 artifact，见 T-25。Gas snapshot 只作性能回归基线，不改变功能与权限结论 |
 
 上表每个数字都对应 `c484276` 这一次运行；没有运行过的行不出现在 9.1。

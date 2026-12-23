@@ -12,10 +12,12 @@ mainnet = "${MAINNET_RPC_URL}"
 
 [profile.ci]
 fuzz = { runs = 256 }
-invariant = { runs = 256, depth = 128 }
+# fail_on_revert = false：Handler 里的对抗性动作（卸载/替换 Hook、重复安装 Validator）预期被拒绝，
+# 这些 revert 必须被统计而不是中断运行。
+invariant = { runs = 256, depth = 128, fail_on_revert = false }
 
 [profile.fork]
 fuzz = { runs = 64 }
-invariant = { runs = 64, depth = 64 }
+invariant = { runs = 64, depth = 64, fail_on_revert = false }
 
 # See more config options https://github.com/foundry-rs/foundry/blob/master/crates/config/README.md#all-options

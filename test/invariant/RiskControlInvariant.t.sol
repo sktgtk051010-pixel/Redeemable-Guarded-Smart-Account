@@ -8,6 +8,7 @@ import {OwnerValidator} from "../../src/validators/OwnerValidator.sol";
 import {PolicyTypes} from "../../src/libraries/PolicyTypes.sol";
 import {AccountHandler} from "../handlers/AccountHandler.sol";
 import {MockEntryPointForInvariant} from "../mocks/InvariantMocks.sol";
+import {MockValidatorModule} from "../mocks/MockContracts.sol";
 import {CanonicalEntryPointFixture} from "../fixtures/CanonicalEntryPointFixture.sol";
 
 contract RiskControlInvariantTest is CanonicalEntryPointFixture {
@@ -19,10 +20,13 @@ contract RiskControlInvariantTest is CanonicalEntryPointFixture {
         address entryPoint = _installCanonicalEntryPointCode(address(new MockEntryPointForInvariant()));
         OwnerValidator validator = new OwnerValidator();
         RiskControlHook hook = new RiskControlHook();
+        RiskControlHook alternateHook = new RiskControlHook();
+        MockValidatorModule validatorMock = new MockValidatorModule();
         policyManager = new PolicyManager(address(hook));
         GuardedAccountFactory factory =
             new GuardedAccountFactory(entryPoint, address(validator), address(hook), address(policyManager));
-        handler = new AccountHandler(factory, policyManager);
+        handler =
+            new AccountHandler(factory, policyManager, address(hook), address(alternateHook), address(validatorMock));
         handler.configure();
         targetContract(address(handler));
     }

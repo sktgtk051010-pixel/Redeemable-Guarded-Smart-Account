@@ -35,13 +35,6 @@ contract RiskControlHook is IRiskControlHook {
         _;
     }
 
-    bytes4 private constant INITIATE_REDEMPTION_SELECTOR = bytes4(keccak256("initiateRedemption()"));
-    bytes4 private constant CANCEL_REDEMPTION_SELECTOR = bytes4(keccak256("cancelRedemption()"));
-    bytes4 private constant MATURE_REDEMPTION_SELECTOR = bytes4(keccak256("matureRedemption()"));
-    bytes4 private constant COMPLETE_REDEMPTION_SELECTOR = bytes4(keccak256("completeRedemption()"));
-    bytes4 private constant INSTALL_MODULE_SELECTOR = bytes4(keccak256("installModule(uint256,address,bytes)"));
-    bytes4 private constant UNINSTALL_MODULE_SELECTOR = bytes4(keccak256("uninstallModule(uint256,address,bytes)"));
-
     /**
      * @notice 判断模块是否支持指定的 ERC-7579 模块类型。
      * @param moduleTypeId ERC-7579 模块类型标识
@@ -168,18 +161,18 @@ contract RiskControlHook is IRiskControlHook {
      * @return 是否满足当前检查条件
      */
     function isGovernanceCall(address, bytes calldata callData) external pure override returns (bool) {
-        return _isGovernanceSelector(ExecutionDecoder.selectorCalldata(callData));
+        return ExecutionDecoder.isGovernanceSelector(ExecutionDecoder.selectorCalldata(callData));
     }
 
     /**
      * @notice 判断一笔执行是否为账户治理 self-call。
+     * @dev 判据由 ExecutionDecoder 提供，与账户执行路径共用同一份定义。
      * @param account 智能账户地址
      * @param execution 待判断的执行描述
      * @return 是否为治理 self-call
      */
     function _isGovernanceExecution(address account, Execution memory execution) private pure returns (bool) {
-        return execution.target == account && execution.value == 0
-            && _isGovernanceSelector(ExecutionDecoder.selectorMemory(execution.callData));
+        return ExecutionDecoder.isGovernanceExecution(account, execution);
     }
 
     /**
@@ -222,16 +215,5 @@ contract RiskControlHook is IRiskControlHook {
             ++cursor;
         }
         IPolicyManager(policyManager).checkBatch(account, msgSender, value, mode, policyExecutions);
-    }
-
-    /**
-     * @notice 判断 selector 是否属于治理白名单。
-     * @param selector 目标调用的函数 selector
-     * @return 是否为治理 selector
-     */
-    function _isGovernanceSelector(bytes4 selector) private pure returns (bool) {
-        return selector == INITIATE_REDEMPTION_SELECTOR || selector == CANCEL_REDEMPTION_SELECTOR
-            || selector == MATURE_REDEMPTION_SELECTOR || selector == COMPLETE_REDEMPTION_SELECTOR
-            || selector == INSTALL_MODULE_SELECTOR || selector == UNINSTALL_MODULE_SELECTOR;
     }
 }

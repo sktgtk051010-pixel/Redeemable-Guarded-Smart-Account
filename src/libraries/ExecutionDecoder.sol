@@ -34,6 +34,19 @@ library ExecutionDecoder {
     /// @notice ERC-20 transfer 函数 selector。
     bytes4 internal constant ERC20_TRANSFER_SELECTOR = 0xa9059cbb;
 
+    /// @notice 账户治理调用白名单：发起赎回。
+    bytes4 internal constant INITIATE_REDEMPTION_SELECTOR = bytes4(keccak256("initiateRedemption()"));
+    /// @notice 账户治理调用白名单：取消赎回。
+    bytes4 internal constant CANCEL_REDEMPTION_SELECTOR = bytes4(keccak256("cancelRedemption()"));
+    /// @notice 账户治理调用白名单：记录赎回成熟。
+    bytes4 internal constant MATURE_REDEMPTION_SELECTOR = bytes4(keccak256("matureRedemption()"));
+    /// @notice 账户治理调用白名单：完成赎回。
+    bytes4 internal constant COMPLETE_REDEMPTION_SELECTOR = bytes4(keccak256("completeRedemption()"));
+    /// @notice 账户治理调用白名单：安装模块。
+    bytes4 internal constant INSTALL_MODULE_SELECTOR = bytes4(keccak256("installModule(uint256,address,bytes)"));
+    /// @notice 账户治理调用白名单：卸载模块。
+    bytes4 internal constant UNINSTALL_MODULE_SELECTOR = bytes4(keccak256("uninstallModule(uint256,address,bytes)"));
+
     /**
      * @notice 读取 execution mode 中的调用类型。
      * @param mode ERC-7579 execution mode
@@ -160,6 +173,52 @@ library ExecutionDecoder {
     }
 
     /**
+     * @notice 判断 selector 是否属于允许的账户治理调用。
+     * @param selector 目标调用的函数 selector
+     * @return 是否为治理 selector
+     */
+    function isGovernanceSelector(bytes4 selector) internal pure returns (bool) {
+        return selector == INITIATE_REDEMPTION_SELECTOR || selector == CANCEL_REDEMPTION_SELECTOR
+            || selector == MATURE_REDEMPTION_SELECTOR || selector == COMPLETE_REDEMPTION_SELECTOR
+            || selector == INSTALL_MODULE_SELECTOR || selector == UNINSTALL_MODULE_SELECTOR;
+    }
+
+    /**
+     * @notice 判断一笔执行是否为账户治理 self-call。
+     * @dev 账户执行路径与 RiskControlHook 必须共用这一份判据，避免两处口径漂移。
+     * @param account 智能账户地址
+     * @param execution 待判断的执行描述
+     * @return 是否为治理 self-call
+     */
+    function isGovernanceExecution(address account, Execution memory execution) internal pure returns (bool) {
+        return
+            execution.target == account && execution.value == 0
+                && isGovernanceSelector(selectorMemory(execution.callData));
+    }
+
+    /**
+     * @notice 校验一笔执行是否属于账户支持的调用形状。
+     * @dev 只做形状判断，不含策略、资产配置与计量逻辑。
+     *      空 calldata 视为原生 ETH 转账，其余只接受严格 68 字节的 ERC-20 transfer。
+     * @param execution 待校验的执行描述
+     */
+    function requireSupportedShape(Execution memory execution) internal pure {
+        if (execution.target == address(0)) revert CommonErrors.InvalidTarget(execution.target);
+
+        if (execution.callData.length == 0) {
+            if (execution.value == 0) revert ZeroAmount();
+            return;
+        }
+
+        bytes4 selector = selectorMemory(execution.callData);
+        if (selector != ERC20_TRANSFER_SELECTOR || execution.value != 0 || execution.callData.length != 68) {
+            revert UnsupportedCallShape(selector);
+        }
+
+        if (abi.decode(_copyMemory(execution.callData, 36, 32), (uint256)) == 0) revert ZeroAmount();
+    }
+
+    /**
      * @notice 将一笔执行转换为风险策略使用的上下文。
      * @param account 智能账户地址
      * @param caller 发起账户执行的调用者
@@ -172,7 +231,7 @@ library ExecutionDecoder {
         pure
         returns (PolicyTypes.RiskContext memory context)
     {
-        if (execution.target == address(0)) revert CommonErrors.InvalidTarget(execution.target);
+        requireSupportedShape(execution);
 
         context.account = account;
         context.caller = caller;
@@ -181,7 +240,6 @@ library ExecutionDecoder {
         context.selector = selectorMemory(execution.callData);
 
         if (execution.callData.length == 0) {
-            if (execution.value == 0) revert ZeroAmount();
             context.kind = PolicyTypes.CallKind.NativeTransfer;
             context.asset = address(0);
             context.recipient = execution.target;
@@ -189,18 +247,10 @@ library ExecutionDecoder {
             return context;
         }
 
-        if (context.selector != ERC20_TRANSFER_SELECTOR || execution.value != 0 || execution.callData.length != 68) {
-            revert UnsupportedCallShape(context.selector);
-        }
-
-        address recipient = abi.decode(_copyMemory(execution.callData, 4, 32), (address));
-        uint256 amount = abi.decode(_copyMemory(execution.callData, 36, 32), (uint256));
-        if (amount == 0) revert ZeroAmount();
-
         context.kind = PolicyTypes.CallKind.ERC20Transfer;
         context.asset = execution.target;
-        context.recipient = recipient;
-        context.amount = amount;
+        context.recipient = abi.decode(_copyMemory(execution.callData, 4, 32), (address));
+        context.amount = abi.decode(_copyMemory(execution.callData, 36, 32), (uint256));
     }
 
     /**

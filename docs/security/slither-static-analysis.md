@@ -19,6 +19,10 @@
 - `lib/`：当前项目实际使用的依赖和测试替身；
 - `spec/`、`guide/`、`README.md`：设计承诺与源码、测试结果的一致性。
 
+### 行号与数字的校准口径
+
+本文是一次审查的快照，正文中的源码行号已按 commit `16de41a` 校准，用例与覆盖率数字保留审查当时的记录（非 Fork 134 / Fork 11）。两者都会随提交漂移：引用行号前先确认它是否已被后续提交改变，需要定位时以符号名检索为准（例如 `git grep -n "function contextFor" -- src`），当前回归基线与命令见 `spec/08` §9.1。
+
 ## 2. 总体结论
 
 当前项目已经完成了一轮有证据的人工安全自查和 Forge 动态回归：非 Fork 测试 134 个全部通过，Fork 测试 11 个全部通过，格式检查、编译和非 Fork Gas snapshot 检查通过，源码过滤后的覆盖率也已重新记录。随后使用 WSL 中的 Slither 0.11.5 完成了有效源码分析，共识别 36 个合约和 101 个 detector，报告 48 条结果。
@@ -204,10 +208,10 @@ Hook 不是只在前端或某一个 ABI 方法中调用，而是位于账户共�
 
 当前实现已移除 Executor 侧的预解码：
 
-- [`AccountExecutionGuard._executeWithRisk`](../../src/account/AccountExecutionGuard.sol:55) 先由 Guard 统一解码；
+- [`AccountExecutionGuard._executeWithRisk`](../../src/account/AccountExecutionGuard.sol:62) 先由 Guard 统一解码；
 - Executor 自调用检查使用这份已经解码的 `Execution[]`；
 - 实际目标调用也使用同一份 `Execution[]`；
-- [`RiskControlHook.preCheck`](../../src/hooks/RiskControlHook.sol:131) 仍在独立的 ERC-7579 外部回调边界内解码一次，这是 Hook 需要根据 calldata 生成策略上下文的必要边界，不是第三份 Executor 预解析。
+- [`RiskControlHook.preCheck`](../../src/hooks/RiskControlHook.sol:114) 仍在独立的 ERC-7579 外部回调边界内解码一次，这是 Hook 需要根据 calldata 生成策略上下文的必要边界，不是第三份 Executor 预解析。
 
 因此当前 Executor 路径从“Executor 预解码 + Hook 解码 + Guard 解码”变为“Hook 外部回调解码 + Guard 解码”。更重要的是，Executor 的 self-call 检查和实际执行现在使用同一个 Guard 解码结果，避免了检查路径与执行路径各自解析而产生的分歧。
 
@@ -219,7 +223,7 @@ Hook 不是只在前端或某一个 ABI 方法中调用，而是位于账户共�
 
 ### 6.10 赎回状态机
 
-赎回流程按 `Active → Pending → Redeemable → Redeemed` 约束，提前完成、重复完成和错误状态转换会失败。进入 `Redeemed` 后，受风控保护的普通执行和 Executor 执行不能借赎回状态旁路 Hook。
+赎回流程按 `Active → Pending → Redeemable → Redeemed` 约束，提前完成、重复完成和错误状态转换会失败。进入 `Redeemed` 后，金额、频次、denylist 三条策略与 Hook 回调不再参与判定，但账户侧调用形状准入（模式白名单、目标非零、仅 ETH 空 calldata / 68 字节 ERC-20 `transfer`、金额非零、未知 self-call 拒绝）在 Hook 之前无条件执行，赎回前后一致，因此“已赎回”不等于“可执行任意调用”（ADR-021、T-38a–T-38h）。
 
 ### 6.11 外部回调、重入和回滚
 
@@ -229,7 +233,7 @@ Hook 不是只在前端或某一个 ABI 方法中调用，而是位于账户共�
 
 ### 6.12 `RiskContext.value` 语义
 
-当前 [`ExecutionDecoder.contextFor`](../../src/libraries/ExecutionDecoder.sol:180) 写入 `RiskContext.value` 的值来自账户外层调用的 `msg.value`；实际目标子调用的 ETH 数量来自 `Execution.value`。内置三类策略当前使用 `context.amount`，没有读取 `context.value`，所以本次没有确认已存在的限额绕过。
+当前 [`ExecutionDecoder.contextFor`](../../src/libraries/ExecutionDecoder.sol:249) 写入 `RiskContext.value` 的值来自账户外层调用的 `msg.value`；实际目标子调用的 ETH 数量来自 `Execution.value`。内置三类策略当前使用 `context.amount`，没有读取 `context.value`，所以本次没有确认已存在的限额绕过。
 
 交付基线将该字段定义为外层账户调用 value；新策略只能使用 `Execution.value` 或已解析的 `context.amount` 进行子调用资产计量，不得把 `RiskContext.value` 当作单个子调用的 ETH 数量。
 
@@ -267,7 +271,7 @@ Hook 不是只在前端或某一个 ABI 方法中调用，而是位于账户共�
 | Executor 不能 self-call | Executor 校验 | self-call 负向测试 | 是 | 是 | 是 | 通过 |
 | Hook 不能卸载 | `uninstallModule` | Owner/self/Executor 卸载负向测试 | 是 | 是 | 是 | 通过 |
 | Redemption 时间锁 | 赎回三个阶段入口 | 状态机和边界测试 | 是 | 是 | 是 | 通过 |
-| Redeemed 后旁路 | 执行入口与 Executor | Redeemed 负向测试 | 是 | 是 | 是 | 通过 |
+| Redeemed 后旁路 | 执行入口与 Executor | Redeemed 负向测试、`ShapeAdmission.t.sol` | 是 | 是 | 是 | 通过；旁路范围仅 Hook 与三条策略，调用形状准入在账户侧无条件执行 |
 | 目标调用失败回滚 | Target call、Batch | 恶意 Target/失败调用测试 | 是 | 是 | 是 | 通过 |
 | 策略计数回滚 | PolicyManager/三类策略 | 失败后计数断言 | 是 | 是 | 是 | 通过 |
 | 多账户状态隔离 | Account、Policy、Hook、赎回 | MultiAccount 测试 | 是 | 是 | 是 | 通过 |

@@ -113,7 +113,7 @@
 - 准备 README、架构图、权限矩阵、状态机和测试结果摘要。
 - 整理 gas、fuzz、invariant、失败路径和未覆盖范围。
 
-阶段门槛：T-26b 证据齐全——chain id、合约地址、tx hash、区块浏览器链接、`AccountInitialized`/`ModuleInstalled`/`PolicyAccountRegistered` 事件、复核人与日期、Manifest 终版无 `TBD`；T-26a 只证明部署配置正确，不能替代链上发布验收。运行记录不把测试网结果写成生产保证。
+阶段门槛：T-26b 证据齐全——chain id、合约地址、tx hash、区块浏览器链接、`AccountInitialized`/`ModuleInstalled`/`PolicyAccountRegistered` 事件、复核人与日期、Manifest 终版无 `TBD`（`not-applicable` 只允许出现在 `spec/07` §9.2 的三个字段上）；T-26a 只证明部署配置正确，不能替代链上发布验收。运行记录不把测试网结果写成生产保证。
 
 技术依赖：已锁定的构建产物、测试网 RPC、部署账户、EntryPoint v0.7、日志工具和 Release Manifest。
 

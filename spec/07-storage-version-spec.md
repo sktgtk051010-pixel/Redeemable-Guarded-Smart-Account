@@ -147,7 +147,56 @@ testCommand
 testResultReference
 ```
 
-禁止在 Manifest 中用“latest”代替版本、commit、地址或 hash。没有产生的字段必须写 `TBD`，并不得把该 Manifest 表述为可复现发布记录。
+禁止在 Manifest 中用“latest”代替版本、commit、地址或 hash。
+
+### 9.1 字段取值三态
+
+| 取值状态 | 写法 | 判定 |
+| --- | --- | --- |
+| 实际值 | 真实地址、commit、hash、版本号或数值 | 唯一可计入“可复现”的状态 |
+| 不适用 | `not-applicable (理由)` | 仅限 §9.2 列出的字段；不算缺证 |
+| 待补 | `TBD` | 一律视为证据不足；出现任一 `TBD` 即不得把该 Manifest 表述为可复现发布记录 |
+
+除 §9.2 之外的所有字段都没有“不适用”这一态：写成 `not-applicable` 也按证据不足处理。`gitCommit`、`sourceTreeHash`、`solidityVersion`、`foundryVersion`、`optimizerEnabled`、`optimizerRuns`、`evmVersion`、`entryPointAddress`、`chainId`、`deployerAddress`、`accountAddress`、`factoryAddress`、四个模块地址、三个策略地址、`redemptionDelay`、`policyDelay`、`constructorOrInitializerArgsHash`、`artifactBytecodeHash`、`deploymentTimestamp`、`testCommand`、`testResultReference` 缺失即证据不足。
+
+### 9.2 允许“不适用”的字段及其条件
+
+| 字段 | 适用条件 | 本工程直部署填法 |
+| --- | --- | --- |
+| `openzeppelinRevision` | 仅当 `src/` 实际导入 OpenZeppelin Contracts 源码（见 §8 表） | `not-applicable (src/ 未导入 OpenZeppelin)` |
+| `accountAbstractionRevision` | 仅当引用官方 account-abstraction 源码 | `not-applicable (仅本地 AccountInterfaces.sol 对齐 ERC-4337 v0.7 形状)`；版本锚点由 `entryPointVersion` 与 `entryPointAddress` 承担 |
+| `accountImplementationAddress` | 仅代理部署时成立（逻辑与实例分离） | `not-applicable (直部署，无代理实现槽)`；账户代码由工厂 creation code 决定，改由 `artifactBytecodeHash` 与 `factoryAddress` 承载 |
+
+即：本工程的账户不是代理部署，`accountImplementationAddress` 没有独立取值；代码指纹记在 `artifactBytecodeHash`，部署来源记在 `factoryAddress`，两者都必须是真实值，不得用“不适用”替代。
+
+### 9.3 直部署示例
+
+```json
+{
+  "projectName": "AA-Wallet",
+  "gitCommit": "<40 位 commit sha>",
+  "sourceTreeHash": "0x…",
+  "solidityVersion": "0.8.27",
+  "foundryVersion": "<forge --version 原文，含 commit>",
+  "optimizerEnabled": true,
+  "optimizerRuns": 200,
+  "evmVersion": "cancun",
+  "openzeppelinRevision": "not-applicable (src/ 未导入 OpenZeppelin)",
+  "accountAbstractionRevision": "not-applicable (仅本地 AccountInterfaces.sol 对齐 ERC-4337 v0.7 形状)",
+  "entryPointVersion": "v0.7",
+  "entryPointAddress": "0x…（canonical v0.7 EntryPoint，且链上有代码）",
+  "chainId": 11155111,
+  "networkName": "sepolia",
+  "deployerAddress": "0x…",
+  "accountImplementationAddress": "not-applicable (直部署，无代理实现槽)",
+  "accountAddress": "0x…（createAccount 返回值，与 getAddress 预测一致）",
+  "factoryAddress": "0x…",
+  "artifactBytecodeHash": "0x…（= factory.implementationBytecodeHash()）",
+  "constructorOrInitializerArgsHash": "0x…（keccak256(abi.encode(entryPoint, factory, owner, policyAdmin, validator, riskHook, policyManager, redemptionDelay, policyDelay, validatorData, userNonce))；其中 entryPoint/factory 为构造参数，validator/riskHook/policyManager 取自工厂不可变地址，userNonce 只参与 CREATE2 salt）"
+}
+```
+
+取数约定：`artifactBytecodeHash` 直接读工厂视图 `implementationBytecodeHash()`，不从本地编译产物重算，避免编译参数不同导致的口径漂移；`accountAddress` 必须同时给出 `getAddress` 预测值与 `createAccount` 实际返回值并确认一致。上例中三个 `not-applicable` 之外出现的任何 `TBD`，都使该 Manifest 不可称可复现。
 
 ## 10. 存储验收
 

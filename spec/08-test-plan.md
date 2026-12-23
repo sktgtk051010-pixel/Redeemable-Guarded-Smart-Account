@@ -160,10 +160,11 @@ denylist 用例必须写清“拉黑的是哪一个字段”：ERC-20 转账中 
 
 ```text
 验证日期：2026-12-23
-源码基线：commit 2b0a0ff（复核：git checkout 2b0a0ff）
-工具链：forge 1.7.1（dist build，Commit SHA 4072e48705af9d93e3c0f6e29e93b5e9a40caed8）、Solc 0.8.27（foundry.toml 固定）
+源码基线：最后一次触及 src/、test/、script/ 的提交（本次记录时为 2b0a0ff；纯文档提交不改变该值，因此本基线不随文档改动漂移）
+推导命令：git log -1 --format='%h %ad %s' --date=short -- src test script
+工具链：forge 1.7.1（dist build，Commit SHA 4072e48705af9d93e3c0f6e29e93b5e9a40caed8，与 forge --version 实测输出一致）、Solc 0.8.27、evm_version prague（均由 foundry.toml 固定）
 运行环境：Windows 11，PowerShell 7.6.4
-非 Fork 复核命令：git checkout 2b0a0ff && forge build && forge test --no-match-path 'test/fork/**' && forge fmt --check
+非 Fork 复核命令：git checkout $(git log -1 --format=%h -- src test script) && forge build && forge test --no-match-path 'test/fork/**' && forge fmt --check
 Fork 复核命令：AA_WALLET_FORK_NETWORK=mainnet、MAINNET_FORK_BLOCK=26630584、MAINNET_RPC_URL=<主网 RPC>
                 forge test --match-path 'test/fork/*.t.sol'
 ```
@@ -173,10 +174,10 @@ Fork 复核命令：AA_WALLET_FORK_NETWORK=mainnet、MAINNET_FORK_BLOCK=26630584
 - 非 Fork 三项已按上述命令执行并通过：`forge build` 无编译错误（仅有本机 Foundry signature cache 写入权限警告）、`forge test --no-match-path 'test/fork/**'` 报 `0 failed`、`forge fmt --check` 无输出。
 - Fork 套件已按上述命令在 Mainnet 区块 `26630584` 上执行并通过，`0 failed`。该结果只对这一个区块成立：改区块、换网络或换 RPC 都必须重跑，并按新的值更新本节。
 - 通过判据只看命令输出：build 无 error、测试 `0 failed`、fmt 无输出；任一不满足即视为该基线失效，不得只引用日期。
-- 本记录只对上面这个 commit 成立。HEAD 前进后必须重跑并把“源码基线”改为新 commit；重跑之前不得引用本节结论，也不得用旧结果为新版本作证。
+- 基线用“最后一次触及 `src/`、`test/`、`script/` 的提交”表达，不写死某个短哈希：文档提交、README 修订不会使测试结论失效，只有代码、测试或脚本提交前进时才要求重跑，重跑前不得用旧结果为新代码作证。工具链版本同样以 `forge --version` 实测为准，记录值与实测不一致即视为基线失效。
 - `forge snapshot` 未建立入库基线：`.gas-snapshot` 当前不入库，CI 只生成并上传 artifact（见 T-25）。Gas snapshot 只作性能回归基线，不改变功能与权限结论。
 - 部署模拟（T-26a）：`forge script script/deploy/DeployAll.s.sol --rpc-url <Sepolia RPC>`（不带 `--broadcast`、环境内不存在 `PRIVATE_KEY`）已执行通过。结果是本地模拟，不产生交易、合约地址或 Manifest，因此不能作为链上发布证据；链上发布验收（T-26b）处于待执行状态，前置条件与产出物见 §5 的 T-26b 行，本版本不广播，因此本节不提供该阶段证据。
-- 准入下沉（ADR-021 / INV-19 / T-38a–T-38h）随 `ff6187d`、`ecea9ab`、`2b0a0ff` 三次提交入库，并在 `2b0a0ff` 上按上述非 Fork 命令复核通过：`forge build` 无错误、测试 `0 failed`、`forge fmt --check` 无输出。本记录的源码基线即该提交，文档改动不改变测试结论。
+- 准入下沉（ADR-021 / INV-19 / T-38a–T-38h）随 `ff6187d`、`ecea9ab`、`2b0a0ff` 三次提交入库，并在基线提交上按上述非 Fork 命令复核通过：`forge build` 无错误、测试 `0 failed`、`forge fmt --check` 无输出。其后仅有文档提交（`724520c`、`16de41a` 等）改动 `spec/`、`guide/`、`README.md`，不触碰 `src/`、`test/`、`script/`，故基线不变、无需重跑；重新跑一次也只是重复同一份代码的结论。
 
 Fork 测试文件在仓库的 `test/fork/` 下，通过 `AA_WALLET_FORK_NETWORK=mainnet` 选择 Mainnet，也支持 Sepolia 配置；测试代码不读取 `PRIVATE_KEY`，只读取 RPC、固定区块、EntryPoint 和可选 ERC-20 配置。
 

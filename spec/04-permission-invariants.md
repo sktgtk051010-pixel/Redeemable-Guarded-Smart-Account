@@ -84,6 +84,6 @@ P0：INV-01、04、05、08、09、12、16；P1：INV-02、03、06、07、10、13
 
 ## 6. 当前验证状态与解释边界
 
-当前仓库已完成 `forge build` 和 `forge fmt --check`；非 Fork 回归为 176 passed、0 failed、0 skipped（43 个 suite）。Fork 套件已在本机以 Mainnet 区块 26630584 重跑并通过（需注入 RPC）。测试覆盖本项目定义的 INV-01–INV-19 核心路径；结论适用于本项目枚举的账户、入口和资产语义。
+当前仓库已完成 `forge build` 和 `forge fmt --check`；非 Fork 回归为 177 passed、0 failed、0 skipped（43 个 suite）。Fork 套件已在本机以 Mainnet 区块 26630584 重跑并通过（需注入 RPC）。测试覆盖本项目定义的 INV-01–INV-19 核心路径；结论适用于本项目枚举的账户、入口和资产语义。
 
 这些不变量只覆盖本项目枚举的账户、入口和资产语义，不覆盖任意 ERC-20、任意模块、任意代理、链下服务或 Owner 私钥安全；这些内容属于产品信任边界。

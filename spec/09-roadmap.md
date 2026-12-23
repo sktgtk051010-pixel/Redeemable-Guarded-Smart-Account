@@ -55,7 +55,7 @@
 - 实现 PolicyAdmin 延迟配置，区分 Owner、PolicyAdmin、Hook 和 Validator。
 - 验证 Hook 永久拒绝服务时，Owner 的逻辑旁路仍不依赖 `onUninstall`。
 
-阶段门槛：T-10–T-19、T-22a–T-22d 的实际结果，状态图与事件日志一致（T-22d 当前为待执行，未完成前本阶段门槛不得签核）。
+阶段门槛：T-10–T-19、T-22a–T-22d 的实际结果，状态图与事件日志一致（T-22a 为“不适用”（链下 Bundler，仓内无执行路径），T-22b–T-22d 已验证，证据见 [`./08-test-plan.md`](./08-test-plan.md) §5；四项齐全后方可签核）。
 
 技术依赖：账户治理路径、OwnerValidator、RiskControlHook 状态查询、`block.timestamp` 边界测试和恶意模块 fixtures。
 

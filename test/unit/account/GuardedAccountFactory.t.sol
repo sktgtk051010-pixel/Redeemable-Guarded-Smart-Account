@@ -103,6 +103,19 @@ contract GuardedAccountFactoryTest is BaseTest, RiskEvents {
         );
     }
 
+    // 测试 canonical 地址存在但没有代码时，工厂与账户构造器都必须拒绝
+    // 覆盖 EntryPointConfig.requireCanonicalV07 的 code.length == 0 分支（其余用例的 canonical 地址总有注入代码）
+    function test_ConstructorRejectsCanonicalEntryPointWithoutCode() public {
+        vm.etch(address(entryPoint), bytes(""));
+        assertEq(address(entryPoint).code.length, 0);
+
+        vm.expectRevert(abi.encodeWithSelector(CommonErrors.InvalidEntryPoint.selector, address(entryPoint)));
+        new GuardedAccountFactory(address(entryPoint), address(validator), address(hook), address(policyManager));
+
+        vm.expectRevert(abi.encodeWithSelector(CommonErrors.InvalidEntryPoint.selector, address(entryPoint)));
+        new GuardedSmartAccount(address(entryPoint), address(this));
+    }
+
     // 测试构造函数拒绝无效 canonical 模块
     function test_ConstructorRejectsInvalidCanonicalModules() public {
         vm.expectRevert(abi.encodeWithSelector(CommonErrors.InvalidEntryPoint.selector, address(0)));

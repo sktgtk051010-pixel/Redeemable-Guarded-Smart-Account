@@ -1,23 +1,46 @@
 Warning: optimizer settings and `viaIR` have been disabled for accurate coverage reports.
 If you encounter "stack too deep" errors, consider using `--ir-minimum` which enables `viaIR` with minimum optimization resolving most of the errors.
 See more: https://book.getfoundry.sh/guides/best-practices/stack-too-deep
-Compiling 116 files with Solc 0.8.27
-Solc 0.8.27 finished in 8.20s
+Compiling 119 files with Solc 0.8.27
+Solc 0.8.27 finished in 7.82s
 Compiler run successful!
 Analysing contracts...
 Running tests...
+
+Ran 1 test for test/security/OwnerCompromise.t.sol:OwnerCompromiseTest
+[PASS] test_CompromisedOwnerModelRequiresTimelockBeforeBypass() (gas: 43671)
+Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 13.63ms (3.52ms CPU time)
 
 Ran 3 tests for test/unit/policies/DenylistPolicy.t.sol:DenylistPolicyTest
 [PASS] test_ConstructorRejectsZeroManager() (gas: 37512)
 [PASS] test_InstallAndDenylistRulesAreAccountScoped() (gas: 98912)
 [PASS] test_RevertWhen_UnauthorizedOrInvalidAddress() (gas: 29123)
-Suite result: ok. 3 passed; 0 failed; 0 skipped; finished in 8.45ms (6.12ms CPU time)
+Suite result: ok. 3 passed; 0 failed; 0 skipped; finished in 6.67ms (4.21ms CPU time)
+
+Ran 6 tests for test/unit/policies/FrequencyLimitPolicy.t.sol:FrequencyLimitPolicyTest
+[PASS] test_ConfigUpdateDoesNotChangeEnabled() (gas: 46518)
+[PASS] test_ConfigUpdateKeepsCountAndFailsClosed() (gas: 81799)
+[PASS] test_ConstructorRejectsZeroManager() (gas: 38120)
+[PASS] test_RevertWhen_MissingOrInvalidConfiguration() (gas: 57117)
+[PASS] test_RevertWhen_UnauthorizedOrZeroAccountInstall() (gas: 24483)
+[PASS] test_WindowCountAndReset() (gas: 74103)
+Suite result: ok. 6 passed; 0 failed; 0 skipped; finished in 11.71ms (9.96ms CPU time)
 
 Ran 3 tests for test/unit/libraries/ExecutionDecoder.t.sol:ExecutionDecoderTest
 [PASS] test_DecodesSingleAndBatch() (gas: 63926)
-[PASS] test_ParsesNativeAndERC20Contexts() (gas: 50291)
-[PASS] test_RevertWhen_ModeEncodingOrContextIsUnsupported() (gas: 71211)
-Suite result: ok. 3 passed; 0 failed; 0 skipped; finished in 14.35ms (9.29ms CPU time)
+[PASS] test_ParsesNativeAndERC20Contexts() (gas: 64867)
+[PASS] test_RevertWhen_ModeEncodingOrContextIsUnsupported() (gas: 70541)
+Suite result: ok. 3 passed; 0 failed; 0 skipped; finished in 10.80ms (6.83ms CPU time)
+
+Ran 7 tests for test/unit/validators/OwnerValidator.t.sol:OwnerValidatorTest
+[PASS] test_ContractOwnerERC1271RevertBecomesInvalidSignature() (gas: 420733)
+[PASS] test_ContractOwnerUsesERC1271() (gas: 423560)
+[PASS] test_InstallAndUninstallIsAccountScoped() (gas: 64818)
+[PASS] test_InvalidUserOperationOrSignatureValidationData() (gas: 74990)
+[PASS] test_RevertWhen_InvalidInstallDataOrDuplicate() (gas: 56976)
+[PASS] test_SignatureFormatRejectsHighSAndBadV() (gas: 63083)
+[PASS] test_ValidSignatureAndUserOperation() (gas: 76514)
+Suite result: ok. 7 passed; 0 failed; 0 skipped; finished in 14.37ms (12.84ms CPU time)
 
 Ran 8 tests for test/unit/policies/AmountLimitPolicy.t.sol:AmountLimitPolicyTest
 [PASS] test_BoundariesWindowAndReset() (gas: 125563)
@@ -28,128 +51,77 @@ Ran 8 tests for test/unit/policies/AmountLimitPolicy.t.sol:AmountLimitPolicyTest
 [PASS] test_RevertWhen_MissingPolicySingleLimitOrInvalidConfiguration() (gas: 100435)
 [PASS] test_RevertWhen_UnauthorizedOrZeroAccountInstall() (gas: 24714)
 [PASS] test_ZeroWindowLimitRejectsPositiveAmount() (gas: 69641)
-Suite result: ok. 8 passed; 0 failed; 0 skipped; finished in 17.64ms (15.09ms CPU time)
+Suite result: ok. 8 passed; 0 failed; 0 skipped; finished in 15.64ms (12.87ms CPU time)
+
+Ran 2 tests for test/integration/AccountInitializationPolicy.t.sol:AccountInitializationPolicyTest
+[PASS] test_AmountOnlyPolicyUpdateDoesNotEnableNewAccount() (gas: 5174386)
+[PASS] test_NewAccountEthTransferRequiresEffectiveLimitPolicy() (gas: 556507)
+Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 25.98ms (18.49ms CPU time)
+
+Ran 2 tests for test/integration/BatchMeteringIntegration.t.sol:BatchMeteringIntegrationTest
+[PASS] test_SameBatchAccumulatesAmountByRawUnitAndCountBySubcall() (gas: 228724)
+[PASS] test_WindowAmountCannotBeBypassedBySplittingSubcalls() (gas: 197012)
+Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 24.60ms (10.73ms CPU time)
+
+Ran 1 test for test/e2e/RedemptionFlow.t.sol:RedemptionFlowTest
+[PASS] test_UserOperationGovernanceStartsAndCompletesRedemption() (gas: 415067)
+Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 23.41ms (9.06ms CPU time)
 
 Ran 2 tests for test/integration/AccountHookIntegration.t.sol:AccountHookIntegrationTest
-[PASS] test_AllSupportedAccountEntryPointsApplyRiskPolicies() (gas: 971822)
+[PASS] test_AllSupportedAccountEntryPointsApplyRiskPolicies() (gas: 973415)
 [PASS] test_PolicyAdminCannotBecomeAnAssetExecutionCaller() (gas: 153596)
-Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 42.17ms (30.20ms CPU time)
+Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 25.48ms (13.72ms CPU time)
+
+Ran 2 tests for test/security/ReentrancyProtection.t.sol:ReentrancyProtectionTest
+[PASS] test_ReentrantTargetCannotObtainAccountCallerAuthority() (gas: 420817)
+[PASS] test_TargetFailureRollsBackRiskStateMutation() (gas: 462771)
+Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 26.28ms (12.04ms CPU time)
 
 Ran 3 tests for test/security/MaliciousModule.t.sol:MaliciousModuleTest
 [PASS] test_RevertingInstallCallbackCannotPartiallyInstallModule() (gas: 343234)
 [PASS] test_RevertingUninstallCallbackLeavesModuleInstalled() (gas: 367844)
 [PASS] test_WrongModuleTypeCannotBeInstalled() (gas: 314083)
-Suite result: ok. 3 passed; 0 failed; 0 skipped; finished in 37.14ms (22.70ms CPU time)
+Suite result: ok. 3 passed; 0 failed; 0 skipped; finished in 19.34ms (9.80ms CPU time)
 
-Ran 2 tests for test/integration/MultiAccountIsolation.t.sol:MultiAccountIsolationTest
-[PASS] test_DenylistCountersAndRedemptionAreIsolated() (gas: 344098)
-[PASS] test_OwnersAndValidatorStateDoNotCrossAccount() (gas: 32922)
-Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 37.89ms (15.65ms CPU time)
+Ran 9 tests for test/unit/account/GuardedAccountFactory.t.sol:GuardedAccountFactoryTest
+[PASS] test_ConstructorRejectsCanonicalEntryPointWithoutCode() (gas: 96443)
+[PASS] test_ConstructorRejectsInvalidCanonicalModules() (gas: 5397856)
+[PASS] test_Create2AddressAndAtomicInitialization() (gas: 5029132)
+[PASS] test_DifferentConfigurationProducesDifferentAddresses() (gas: 134734)
+[PASS] test_DuplicateUserNonceReturnsExistingAccount() (gas: 5008172)
+[PASS] test_FailedInitializationLeavesNoDeployedCode() (gas: 14064715)
+[PASS] test_FrontRunWithExactConfigurationCannotTakeOwnership() (gas: 5010740)
+[PASS] test_ImplementationHashIsDeterministic() (gas: 130358)
+[PASS] test_SameUserNonceWithDifferentOwnersProducesDifferentAddresses() (gas: 60915)
+Suite result: ok. 9 passed; 0 failed; 0 skipped; finished in 50.95ms (45.90ms CPU time)
 
-Ran 2 tests for test/integration/AccountInitializationPolicy.t.sol:AccountInitializationPolicyTest
-[PASS] test_AmountOnlyPolicyUpdateDoesNotEnableNewAccount() (gas: 4843835)
-[PASS] test_NewAccountEthTransferRequiresEffectiveLimitPolicy() (gas: 503102)
-Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 39.12ms (23.90ms CPU time)
+Ran 5 tests for test/integration/PolicyEngineIntegration.t.sol:PolicyEngineIntegrationTest
+[PASS] test_DenylistedTokenAddressBlocksERC20TransferAsBlacklistedTarget() (gas: 259535)
+[PASS] test_FailedLaterPolicyDoesNotPersistEarlierPolicyMutation() (gas: 240780)
+[PASS] test_MidWindowLimitUpdateDoesNotRefillBudget() (gas: 585911)
+[PASS] test_ResetWindowClearsCountersAndEmits() (gas: 421598)
+[PASS] test_ThreePoliciesComposeAcrossAnAccountExecution() (gas: 567906)
+Suite result: ok. 5 passed; 0 failed; 0 skipped; finished in 51.14ms (37.32ms CPU time)
 
-Ran 4 tests for test/integration/HookFailureRedemption.t.sol:HookFailureRedemptionTest
-[PASS] test_ActiveAccountStillRequiresWorkingHook() (gas: 26931)
-[PASS] test_ExecutorRemainsDisabledAfterRedemption() (gas: 525622)
-[PASS] test_RedeemedAccountTransfersWithoutWorkingHook() (gas: 120375)
-[PASS] test_RedemptionStateMachineDoesNotDependOnHook() (gas: 34331)
-Suite result: ok. 4 passed; 0 failed; 0 skipped; finished in 25.22ms (16.44ms CPU time)
+Ran 12 tests for test/unit/policies/PolicyManager.t.sol:PolicyManagerTest
+[PASS] test_AmountOnlyUpdateKeepsFrequencyConfig() (gas: 249732)
+[PASS] test_CheckBatchRequiresHookAndAllPolicies() (gas: 120506)
+[PASS] test_CombinedEntryWritesEnabledSwitch() (gas: 273288)
+[PASS] test_FrequencyOnlyUpdateKeepsAmountConfig() (gas: 231585)
+[PASS] test_PolicyAndDenylistDelayLifecycle() (gas: 357212)
+[PASS] test_RegistersAccountAndExposesCanonicalPolicies() (gas: 26174)
+[PASS] test_RegistrationBoundaries() (gas: 2327736)
+[PASS] test_RevertWhen_DenylistUpdateAlreadyPending() (gas: 125130)
+[PASS] test_RevertWhen_PolicyAdminOrConfigurationInvalid() (gas: 97325)
+[PASS] test_RevertWhen_PolicyUpdateAlreadyPending() (gas: 223920)
+[PASS] test_RevertWhen_TrustedHookIsInvalid() (gas: 93511)
+[PASS] test_SingleEntryDoesNotChangeEnabled() (gas: 322756)
+Suite result: ok. 12 passed; 0 failed; 0 skipped; finished in 53.78ms (40.59ms CPU time)
 
-Ran 2 tests for test/integration/BatchMeteringIntegration.t.sol:BatchMeteringIntegrationTest
-[PASS] test_SameBatchAccumulatesAmountByRawUnitAndCountBySubcall() (gas: 227729)
-[PASS] test_WindowAmountCannotBeBypassedBySplittingSubcalls() (gas: 189479)
-Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 41.38ms (23.21ms CPU time)
-
-Ran 5 tests for test/unit/governance/ModuleLifecycleGuard.t.sol:ModuleLifecycleGuardTest
-[PASS] test_CallbackFailureRollsBackInstallAndUninstall() (gas: 1161311)
-[PASS] test_HookIsProtectedForOwnerAndSelfCall() (gas: 194252)
-[PASS] test_OnlyOwnerOrSelfCanChangeModules() (gas: 514255)
-[PASS] test_RevertWhen_InstallingNonProtectedHook() (gas: 314799)
-[PASS] test_RevertWhen_InstallingZeroModule() (gas: 15510)
-Suite result: ok. 5 passed; 0 failed; 0 skipped; finished in 46.81ms (27.88ms CPU time)
-
-Ran 5 tests for test/security/HookBypass.t.sol:HookBypassTest
-[PASS] test_DirectBatchAndExecutorPathsCannotBypassPolicy() (gas: 923193)
-[PASS] test_ExecutorBatchCannotContainAccountSelfCall() (gas: 628478)
-[PASS] test_ExecutorCannotUseAccountSelfCallForGovernance() (gas: 1184716)
-[PASS] test_ExecutorDisabledAfterRedemption() (gas: 548114)
-[PASS] test_UnsupportedModesFailClosedBeforeTarget() (gas: 37212)
-Suite result: ok. 5 passed; 0 failed; 0 skipped; finished in 51.88ms (43.04ms CPU time)
-
-Ran 2 tests for test/integration/ModuleLifecycleIntegration.t.sol:ModuleLifecycleIntegrationTest
-[PASS] test_ExecutorIsRegisteredButCannotBypassHook() (gas: 689210)
-[PASS] test_ProtectedHookCannotBeRemovedBySelfCall() (gas: 198693)
-Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 46.56ms (23.43ms CPU time)
-
-Ran 4 tests for test/security/InitializationSecurity.t.sol:InitializationSecurityTest
-[PASS] test_ConstructorRejectsNonCanonicalEntryPoint() (gas: 43779)
-[PASS] test_InitializationIsOneShot() (gas: 4645279)
-[PASS] test_InvalidInitializationInputsFailClosed() (gas: 8686081)
-[PASS] test_OnlyFactoryInitializerCanInitialize() (gas: 4342972)
-Suite result: ok. 4 passed; 0 failed; 0 skipped; finished in 25.81ms (16.47ms CPU time)
-
-Ran 2 tests for test/security/ModuleUninstallBypass.t.sol:ModuleUninstallBypassTest
-[PASS] test_ExecutorCannotUninstallHook() (gas: 686278)
-[PASS] test_HookCannotBeUninstalledDirectlyOrThroughAccountSelfCall() (gas: 209492)
-Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 25.85ms (9.88ms CPU time)
-
-Ran 5 tests for test/unit/account/AccountExecutionGuard.t.sol:AccountExecutionGuardTest
-[PASS] test_FailedTargetDoesNotConsumePolicyCounters() (gas: 499685)
-[PASS] test_MaliciousTokenCallbackCannotReenterAccount() (gas: 870947)
-[PASS] test_ReentrantTargetCannotReenterAccountExecution() (gas: 468989)
-[PASS] test_RevertWhen_ERC20ReturnsMalformedData() (gas: 509633)
-[PASS] test_RevertWhen_ERC20ReturnsNoData() (gas: 652025)
-Suite result: ok. 5 passed; 0 failed; 0 skipped; finished in 69.96ms (61.39ms CPU time)
-
-Ran 2 tests for test/unit/redemption/RedemptionTimelock.t.sol:RedemptionTimelockTest
-[PASS] test_EffectiveAtAndMaturityBoundary() (gas: 13209)
-[PASS] test_RevertWhen_DelayIsZeroOrOverflows() (gas: 12880)
-Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 1.42ms (912.60µs CPU time)
-
-Ran 1 test for test/security/OwnerCompromise.t.sol:OwnerCompromiseTest
-[PASS] test_CompromisedOwnerModelRequiresTimelockBeforeBypass() (gas: 43671)
-Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 11.26ms (2.46ms CPU time)
-
-Ran 6 tests for test/unit/policies/FrequencyLimitPolicy.t.sol:FrequencyLimitPolicyTest
-[PASS] test_ConfigUpdateDoesNotChangeEnabled() (gas: 46518)
-[PASS] test_ConfigUpdateKeepsCountAndFailsClosed() (gas: 81799)
-[PASS] test_ConstructorRejectsZeroManager() (gas: 38120)
-[PASS] test_RevertWhen_MissingOrInvalidConfiguration() (gas: 57117)
-[PASS] test_RevertWhen_UnauthorizedOrZeroAccountInstall() (gas: 24483)
-[PASS] test_WindowCountAndReset() (gas: 74103)
-Suite result: ok. 6 passed; 0 failed; 0 skipped; finished in 10.98ms (9.56ms CPU time)
-
-Ran 7 tests for test/unit/validators/OwnerValidator.t.sol:OwnerValidatorTest
-[PASS] test_ContractOwnerERC1271RevertBecomesInvalidSignature() (gas: 420733)
-[PASS] test_ContractOwnerUsesERC1271() (gas: 423560)
-[PASS] test_InstallAndUninstallIsAccountScoped() (gas: 64818)
-[PASS] test_InvalidUserOperationOrSignatureValidationData() (gas: 74990)
-[PASS] test_RevertWhen_InvalidInstallDataOrDuplicate() (gas: 56976)
-[PASS] test_SignatureFormatRejectsHighSAndBadV() (gas: 63083)
-[PASS] test_ValidSignatureAndUserOperation() (gas: 76514)
-Suite result: ok. 7 passed; 0 failed; 0 skipped; finished in 13.56ms (12.79ms CPU time)
-
-Ran 1 test for test/e2e/RedemptionFlow.t.sol:RedemptionFlowTest
-[PASS] test_UserOperationGovernanceStartsAndCompletesRedemption() (gas: 409220)
-Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 17.75ms (8.20ms CPU time)
-
-Ran 2 tests for test/security/ReentrancyProtection.t.sol:ReentrancyProtectionTest
-[PASS] test_ReentrantTargetCannotObtainAccountCallerAuthority() (gas: 420286)
-[PASS] test_TargetFailureRollsBackRiskStateMutation() (gas: 461709)
-Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 18.39ms (9.48ms CPU time)
-
-Ran 2 tests for test/integration/RedemptionGovernanceIntegration.t.sol:RedemptionGovernanceIntegrationTest
-[PASS] test_SelfCallGovernanceUsesAccountAuthorityThroughHook() (gas: 344114)
-[PASS] test_UnconfiguredAssetIsRejectedWhileActiveAndAllowedAfterRedemption() (gas: 766451)
-Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 27.65ms (17.51ms CPU time)
-
-Ran 2 tests for test/security/UnauthorizedExecution.t.sol:UnauthorizedExecutionTest
-[PASS] test_PolicyAdminCannotUseAccountExecutionAuthority() (gas: 17764)
-[PASS] test_UnknownCallerCannotExecuteOrManageModules() (gas: 39568)
-Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 22.58ms (5.99ms CPU time)
+Ran 2 tests for test/integration/PolicyUpdateActivation.t.sol:PolicyUpdateActivationTest
+[PASS] test_NonPolicyAdminCannotExecuteQueuedUpdate() (gas: 171209)
+[PASS] test_QueuedUpdateNotExecutedKeepsOldLimit() (gas: 410037)
+Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 22.35ms (11.46ms CPU time)
 
 Ran 7 tests for test/unit/redemption/RedemptionManager.t.sol:RedemptionManagerTest
 [PASS] test_CancelAfterMaturityIsRejected() (gas: 24159)
@@ -157,208 +129,323 @@ Ran 7 tests for test/unit/redemption/RedemptionManager.t.sol:RedemptionManagerTe
 [PASS] test_InitialStateAndPermissionedInitiation() (gas: 33119)
 [PASS] test_MatureAndCompleteAtBoundary() (gas: 42119)
 [PASS] test_PendingCannotCompleteOrMatureBeforeDelay() (gas: 31495)
-[PASS] test_RedemptionStateIsAccountScoped() (gas: 4702281)
+[PASS] test_RedemptionStateIsAccountScoped() (gas: 5006395)
 [PASS] test_RevertWhen_TimestampOverflows() (gas: 16576)
-Suite result: ok. 7 passed; 0 failed; 0 skipped; finished in 40.66ms (22.71ms CPU time)
+Suite result: ok. 7 passed; 0 failed; 0 skipped; finished in 29.61ms (20.53ms CPU time)
 
-Ran 1 test for test/unit/storage/StorageIsolation.t.sol:StorageIsolationTest
-[PASS] test_AccountOwnedStateAndSharedModuleMappingsAreAccountScoped() (gas: 4829956)
-Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 22.53ms (6.56ms CPU time)
+Ran 2 tests for test/unit/redemption/RedemptionTimelock.t.sol:RedemptionTimelockTest
+[PASS] test_EffectiveAtAndMaturityBoundary() (gas: 13209)
+[PASS] test_RevertWhen_DelayIsZeroOrOverflows() (gas: 12880)
+Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 3.04ms (1.18ms CPU time)
 
-Ran 5 tests for test/integration/PolicyEngineIntegration.t.sol:PolicyEngineIntegrationTest
-[PASS] test_DenylistedTokenAddressBlocksERC20TransferAsBlacklistedTarget() (gas: 179260)
-[PASS] test_FailedLaterPolicyDoesNotPersistEarlierPolicyMutation() (gas: 219631)
-[PASS] test_MidWindowLimitUpdateDoesNotRefillBudget() (gas: 563912)
-[PASS] test_ResetWindowClearsCountersAndEmits() (gas: 420748)
-[PASS] test_ThreePoliciesComposeAcrossAnAccountExecution() (gas: 458085)
-Suite result: ok. 5 passed; 0 failed; 0 skipped; finished in 71.74ms (49.50ms CPU time)
+Ran 2 tests for test/integration/RedemptionGovernanceIntegration.t.sol:RedemptionGovernanceIntegrationTest
+[PASS] test_SelfCallGovernanceUsesAccountAuthorityThroughHook() (gas: 376398)
+[PASS] test_UnconfiguredAssetIsRejectedWhileActiveAndAllowedAfterRedemption() (gas: 867160)
+Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 25.97ms (16.88ms CPU time)
+
+Ran 2 tests for test/integration/ModuleLifecycleIntegration.t.sol:ModuleLifecycleIntegrationTest
+[PASS] test_ExecutorIsRegisteredButCannotBypassHook() (gas: 689741)
+[PASS] test_ProtectedHookCannotBeRemovedBySelfCall() (gas: 201513)
+Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 20.82ms (11.14ms CPU time)
+
+Ran 5 tests for test/unit/governance/ModuleLifecycleGuard.t.sol:ModuleLifecycleGuardTest
+[PASS] test_CallbackFailureRollsBackInstallAndUninstall() (gas: 1161311)
+[PASS] test_HookIsProtectedForOwnerAndSelfCall() (gas: 197072)
+[PASS] test_OnlyOwnerOrSelfCanChangeModules() (gas: 514255)
+[PASS] test_RevertWhen_InstallingNonProtectedHook() (gas: 314799)
+[PASS] test_RevertWhen_InstallingZeroModule() (gas: 15510)
+Suite result: ok. 5 passed; 0 failed; 0 skipped; finished in 25.54ms (17.23ms CPU time)
+
+Ran 2 tests for test/security/UnauthorizedExecution.t.sol:UnauthorizedExecutionTest
+[PASS] test_PolicyAdminCannotUseAccountExecutionAuthority() (gas: 17764)
+[PASS] test_UnknownCallerCannotExecuteOrManageModules() (gas: 39568)
+Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 14.73ms (4.78ms CPU time)
 
 Ran 2 tests for test/e2e/RiskControlFlow.t.sol:RiskControlFlowTest
-[PASS] test_MultipleUserOperationsConsumeFixedWindowFrequency() (gas: 1010550)
-[PASS] test_UserOperationRiskRulesRejectBeforeTargetExecution() (gas: 363942)
-Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 46.35ms (31.92ms CPU time)
+[PASS] test_MultipleUserOperationsConsumeFixedWindowFrequency() (gas: 1039642)
+[PASS] test_UserOperationRiskRulesRejectBeforeTargetExecution() (gas: 416816)
+Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 36.16ms (27.31ms CPU time)
+
+Ran 1 test for test/unit/storage/StorageIsolation.t.sol:StorageIsolationTest
+[PASS] test_AccountOwnedStateAndSharedModuleMappingsAreAccountScoped() (gas: 5134070)
+Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 15.53ms (5.11ms CPU time)
+
+Ran 5 tests for test/security/HookBypass.t.sol:HookBypassTest
+[PASS] test_DirectBatchAndExecutorPathsCannotBypassPolicy() (gas: 982957)
+[PASS] test_ExecutorBatchCannotContainAccountSelfCall() (gas: 528202)
+[PASS] test_ExecutorCannotUseAccountSelfCallForGovernance() (gas: 818213)
+[PASS] test_ExecutorDisabledAfterRedemption() (gas: 548114)
+[PASS] test_UnsupportedModesFailClosedBeforeTarget() (gas: 26797)
+Suite result: ok. 5 passed; 0 failed; 0 skipped; finished in 38.01ms (26.51ms CPU time)
+
+Ran 2 tests for test/security/ModuleUninstallBypass.t.sol:ModuleUninstallBypassTest
+[PASS] test_ExecutorCannotUninstallHook() (gas: 593903)
+[PASS] test_HookCannotBeUninstalledDirectlyOrThroughAccountSelfCall() (gas: 212312)
+Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 20.62ms (10.54ms CPU time)
 
 Ran 4 tests for test/integration/ValidatorSwitch.t.sol:ValidatorSwitchTest
 [PASS] test_FailedInstallLeavesNoValidatorAndOwnerCanRepair() (gas: 101937)
-[PASS] test_GapWithoutValidatorBlocksUserOperationButKeepsOwnerPath() (gas: 311006)
+[PASS] test_GapWithoutValidatorBlocksUserOperationButKeepsOwnerPath() (gas: 311537)
 [PASS] test_RevertWhen_InstallingSecondValidatorWhileOneIsActive() (gas: 28342)
 [PASS] test_UninstallThenInstallSwitchesValidator() (gas: 89723)
-Suite result: ok. 4 passed; 0 failed; 0 skipped; finished in 17.89ms (13.69ms CPU time)
-
-Ran 12 tests for test/unit/policies/PolicyManager.t.sol:PolicyManagerTest
-[PASS] test_AmountOnlyUpdateKeepsFrequencyConfig() (gas: 249732)
-[PASS] test_CheckBatchRequiresHookAndAllPolicies() (gas: 120432)
-[PASS] test_CombinedEntryWritesEnabledSwitch() (gas: 273288)
-[PASS] test_FrequencyOnlyUpdateKeepsAmountConfig() (gas: 231585)
-[PASS] test_PolicyAndDenylistDelayLifecycle() (gas: 357212)
-[PASS] test_RegistersAccountAndExposesCanonicalPolicies() (gas: 26174)
-[PASS] test_RegistrationBoundaries() (gas: 2323936)
-[PASS] test_RevertWhen_DenylistUpdateAlreadyPending() (gas: 125130)
-[PASS] test_RevertWhen_PolicyAdminOrConfigurationInvalid() (gas: 97325)
-[PASS] test_RevertWhen_PolicyUpdateAlreadyPending() (gas: 223920)
-[PASS] test_RevertWhen_TrustedHookIsInvalid() (gas: 93475)
-[PASS] test_SingleEntryDoesNotChangeEnabled() (gas: 322756)
-Suite result: ok. 12 passed; 0 failed; 0 skipped; finished in 106.57ms (84.71ms CPU time)
+Suite result: ok. 4 passed; 0 failed; 0 skipped; finished in 25.21ms (13.76ms CPU time)
 
 Ran 4 tests for test/e2e/UserOperationFlow.t.sol:UserOperationFlowTest
 [PASS] test_HandleOpsRejectsInvalidSignatureBeforeExecution() (gas: 64303)
-[PASS] test_HandleOpsValidatesSignsExecutesAndAdvancesNonce() (gas: 459712)
-[PASS] test_MockEntryPointPropagatesExecutionFailureAfterValidation() (gas: 340641)
-[PASS] test_MockEntryPointRejectsNonceReplay() (gas: 311361)
-Suite result: ok. 4 passed; 0 failed; 0 skipped; finished in 442.92ms (30.06ms CPU time)
+[PASS] test_HandleOpsValidatesSignsExecutesAndAdvancesNonce() (gas: 460774)
+[PASS] test_MockEntryPointPropagatesExecutionFailureAfterValidation() (gas: 341172)
+[PASS] test_MockEntryPointRejectsNonceReplay() (gas: 311892)
+Suite result: ok. 4 passed; 0 failed; 0 skipped; finished in 39.01ms (30.18ms CPU time)
+
+Ran 4 tests for test/integration/HookFailureRedemption.t.sol:HookFailureRedemptionTest
+[PASS] test_ActiveAccountStillRequiresWorkingHook() (gas: 53247)
+[PASS] test_ExecutorRemainsDisabledAfterRedemption() (gas: 525622)
+[PASS] test_RedeemedAccountTransfersWithoutWorkingHook() (gas: 120785)
+[PASS] test_RedemptionStateMachineDoesNotDependOnHook() (gas: 34331)
+Suite result: ok. 4 passed; 0 failed; 0 skipped; finished in 18.82ms (10.83ms CPU time)
+
+Ran 2 tests for test/integration/MultiAccountIsolation.t.sol:MultiAccountIsolationTest
+[PASS] test_DenylistCountersAndRedemptionAreIsolated() (gas: 371066)
+[PASS] test_OwnersAndValidatorStateDoNotCrossAccount() (gas: 32922)
+Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 21.29ms (5.17ms CPU time)
 
 Ran 11 tests for test/unit/hooks/RiskControlHook.t.sol:RiskControlHookTest
-[PASS] test_BatchWithGovernanceAndExternalCallOnlyChecksExternal() (gas: 148868)
-[PASS] test_GovernanceCallIsAllowedWithoutPolicyAndUnknownSelfCallIsRejected() (gas: 112780)
+[PASS] test_BatchWithGovernanceAndExternalCallOnlyChecksExternal() (gas: 149130)
+[PASS] test_GovernanceCallIsAllowedWithoutPolicyAndUnknownSelfCallIsRejected() (gas: 112874)
 [PASS] test_ModuleAndInitializationState() (gas: 18200)
-[PASS] test_PostCheckAcceptsConsistentReencodingBoundary() (gas: 138471)
-[PASS] test_PostCheckRejectsFieldOnlyCorruption() (gas: 137940)
-[PASS] test_PostCheckRejectsHashOnlyCorruption() (gas: 136923)
+[PASS] test_PostCheckAcceptsConsistentReencodingBoundary() (gas: 138592)
+[PASS] test_PostCheckRejectsFieldOnlyCorruption() (gas: 138061)
+[PASS] test_PostCheckRejectsHashOnlyCorruption() (gas: 137044)
 [PASS] test_PostCheckRejectsMalformedContext() (gas: 14273)
-[PASS] test_PreCheckReturnsCanonicalContextAndChecksPolicies() (gas: 192201)
+[PASS] test_PreCheckReturnsCanonicalContextAndChecksPolicies() (gas: 192443)
 [PASS] test_RedeemedStateBypassesPolicyButNotContextIdentity() (gas: 80630)
 [PASS] test_RevertWhen_InvalidInstallOrUninstall() (gas: 39100)
 [PASS] test_RevertWhen_UninitializedCallerUsesHookChecks() (gas: 27047)
-Suite result: ok. 11 passed; 0 failed; 0 skipped; finished in 463.24ms (39.22ms CPU time)
+Suite result: ok. 11 passed; 0 failed; 0 skipped; finished in 68.43ms (43.83ms CPU time)
 
-Ran 3 tests for test/fuzz/RiskPolicyFuzz.t.sol:RiskPolicyFuzzTest
-[PASS] testFuzz_AmountAboveSingleLimitIsRejected(uint256) (runs: 256, μ: 98246, ~: 98362)
-[PASS] testFuzz_AmountAtOrBelowSingleLimitSucceeds(uint256) (runs: 256, μ: 222750, ~: 222059)
-[PASS] testFuzz_DenylistAlwaysBlocksRecipient(uint160) (runs: 256, μ: 117140, ~: 117121)
-Suite result: ok. 3 passed; 0 failed; 0 skipped; finished in 749.54ms (1.60s CPU time)
-
-Ran 2 tests for test/fuzz/RedemptionStateFuzz.t.sol:RedemptionStateFuzzTest
-[PASS] testFuzz_MaturityViewMatchesElapsedTime(uint256) (runs: 256, μ: 24407, ~: 24998)
-[PASS] testFuzz_RedemptionCompletionRespectsDelay(uint256) (runs: 256, μ: 27846, ~: 27825)
-Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 673.25ms (902.57ms CPU time)
-
-Ran 2 tests for test/fuzz/FrequencyWindowFuzz.t.sol:FrequencyWindowFuzzTest
-[PASS] testFuzz_FrequencyLimitRejectsOnlyAfterCount(uint256) (runs: 256, μ: 348425, ~: 425555)
-[PASS] testFuzz_WindowBoundaryResets(uint256) (runs: 256, μ: 507330, ~: 506737)
-Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 735.52ms (1.23s CPU time)
-
-Ran 1 test for test/invariant/RedemptionInvariant.t.sol:RedemptionInvariantTest
-[PASS] invariant_RedemptionStateMatchesHandlerModel() (runs: 256, calls: 128000, reverts: 69221)
-
-╭----------------+--------------------+-------+---------+----------╮
-| Contract       | Selector           | Calls | Reverts | Discards |
-+==================================================================+
-| AccountHandler | advanceTime        | 14358 | 0       | 0        |
-|----------------+--------------------+-------+---------+----------|
-| AccountHandler | cancelRedemption   | 14151 | 13469   | 0        |
-|----------------+--------------------+-------+---------+----------|
-| AccountHandler | completeRedemption | 14241 | 13985   | 0        |
-|----------------+--------------------+-------+---------+----------|
-| AccountHandler | configure          | 14362 | 0       | 0        |
-|----------------+--------------------+-------+---------+----------|
-| AccountHandler | installExecutor    | 14251 | 7033    | 0        |
-|----------------+--------------------+-------+---------+----------|
-| AccountHandler | matureRedemption   | 13974 | 13858   | 0        |
-|----------------+--------------------+-------+---------+----------|
-| AccountHandler | ownerTransfer      | 14043 | 283     | 0        |
-|----------------+--------------------+-------+---------+----------|
-| AccountHandler | startRedemption    | 14536 | 13598   | 0        |
-|----------------+--------------------+-------+---------+----------|
-| AccountHandler | uninstallExecutor  | 14084 | 6995    | 0        |
-╰----------------+--------------------+-------+---------+----------╯
-
-Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 27.96s (27.95s CPU time)
-
-Ran 8 tests for test/unit/account/GuardedAccountFactory.t.sol:GuardedAccountFactoryTest
-[PASS] test_ConstructorRejectsInvalidCanonicalModules() (gas: 5388501)
-[PASS] test_Create2AddressAndAtomicInitialization() (gas: 4723635)
-[PASS] test_DifferentConfigurationProducesDifferentAddresses() (gas: 127820)
-[PASS] test_DuplicateUserNonceReturnsExistingAccount() (gas: 4702695)
-[PASS] test_FailedInitializationLeavesNoDeployedCode() (gas: 13150881)
-[PASS] test_FrontRunWithExactConfigurationCannotTakeOwnership() (gas: 4705243)
-[PASS] test_ImplementationHashIsDeterministic() (gas: 123430)
-[PASS] test_SameUserNonceWithDifferentOwnersProducesDifferentAddresses() (gas: 58149)
-Suite result: ok. 8 passed; 0 failed; 0 skipped; finished in 28.07s (62.91ms CPU time)
+Ran 4 tests for test/security/InitializationSecurity.t.sol:InitializationSecurityTest
+[PASS] test_ConstructorRejectsNonCanonicalEntryPoint() (gas: 44288)
+[PASS] test_InitializationIsOneShot() (gas: 4947197)
+[PASS] test_InvalidInitializationInputsFailClosed() (gas: 9289643)
+[PASS] test_OnlyFactoryInitializerCanInitialize() (gas: 4644890)
+Suite result: ok. 4 passed; 0 failed; 0 skipped; finished in 331.20ms (8.98ms CPU time)
 
 Ran 18 tests for test/unit/account/GuardedSmartAccount.t.sol:GuardedSmartAccountTest
-[PASS] test_BatchExecution() (gas: 679606)
-[PASS] test_ContractOwnerCanValidateUserOpThroughERC1271() (gas: 5070687)
+[PASS] test_BatchExecution() (gas: 680601)
+[PASS] test_ContractOwnerCanValidateUserOpThroughERC1271() (gas: 5374801)
 [PASS] test_ERC1271AndSupportsExecutionMode() (gas: 39074)
 [PASS] test_ERC7579AccountConfigInterface() (gas: 39820)
-[PASS] test_ExecutorLifecycle() (gas: 687730)
+[PASS] test_ExecutorLifecycle() (gas: 688261)
 [PASS] test_InitializationAndViews() (gas: 48161)
 [PASS] test_ModuleLifecycleRejectsInvalidTransitions() (gas: 1217055)
-[PASS] test_OwnerCanExecuteNativeAndTokenTransfers() (gas: 475417)
-[PASS] test_RevertWhen_BatchContainsBlacklistedSubcallAndRollsBack() (gas: 623850)
-[PASS] test_RevertWhen_BatchContainsFrequencyExceededSubcallAndRollsBack() (gas: 641645)
-[PASS] test_RevertWhen_BatchContainsOverLimitSubcallAndRollsBack() (gas: 594665)
-[PASS] test_RevertWhen_BatchTargetFailsAndCountersRollback() (gas: 498767)
-[PASS] test_RevertWhen_InvalidSingleEncodingOrEmptyBatchOrCallShape() (gas: 253904)
-[PASS] test_RevertWhen_UnauthorizedOrUnsupportedMode() (gas: 57916)
-[PASS] test_TokenReturnValueIsStrict() (gas: 305833)
-[PASS] test_UserOperationCallDataAndValidatorRejections() (gas: 9371220)
-[PASS] test_UserOperationDirectExecutePathRemainsSupported() (gas: 231381)
-[PASS] test_UserOperationEntryPointPathAndPrefund() (gas: 283533)
-Suite result: ok. 18 passed; 0 failed; 0 skipped; finished in 28.06s (119.63ms CPU time)
+[PASS] test_OwnerCanExecuteNativeAndTokenTransfers() (gas: 505494)
+[PASS] test_RevertWhen_BatchContainsBlacklistedSubcallAndRollsBack() (gas: 629403)
+[PASS] test_RevertWhen_BatchContainsFrequencyExceededSubcallAndRollsBack() (gas: 647198)
+[PASS] test_RevertWhen_BatchContainsOverLimitSubcallAndRollsBack() (gas: 600218)
+[PASS] test_RevertWhen_BatchTargetFailsAndCountersRollback() (gas: 500293)
+[PASS] test_RevertWhen_InvalidSingleEncodingOrEmptyBatchOrCallShape() (gas: 171534)
+[PASS] test_RevertWhen_UnauthorizedOrUnsupportedMode() (gas: 37086)
+[PASS] test_TokenReturnValueIsStrict() (gas: 335379)
+[PASS] test_UserOperationCallDataAndValidatorRejections() (gas: 9974882)
+[PASS] test_UserOperationDirectExecutePathRemainsSupported() (gas: 231912)
+[PASS] test_UserOperationEntryPointPathAndPrefund() (gas: 284064)
+Suite result: ok. 18 passed; 0 failed; 0 skipped; finished in 420.45ms (93.36ms CPU time)
 
-Ran 1 test for test/invariant/ModuleLifecycleInvariant.t.sol:ModuleLifecycleInvariantTest
-[PASS] invariant_ProtectedHookRemainsInstalled() (runs: 256, calls: 128000, reverts: 69185)
+Ran 5 tests for test/unit/account/AccountExecutionGuard.t.sol:AccountExecutionGuardTest
+[PASS] test_FailedTargetDoesNotConsumePolicyCounters() (gas: 500747)
+[PASS] test_MaliciousTokenCallbackCannotReenterAccount() (gas: 900493)
+[PASS] test_ReentrantTargetCannotReenterAccountExecution() (gas: 469520)
+[PASS] test_RevertWhen_ERC20ReturnsMalformedData() (gas: 539179)
+[PASS] test_RevertWhen_ERC20ReturnsNoData() (gas: 681571)
+Suite result: ok. 5 passed; 0 failed; 0 skipped; finished in 494.76ms (39.30ms CPU time)
 
-╭----------------+--------------------+-------+---------+----------╮
-| Contract       | Selector           | Calls | Reverts | Discards |
-+==================================================================+
-| AccountHandler | advanceTime        | 14358 | 0       | 0        |
-|----------------+--------------------+-------+---------+----------|
-| AccountHandler | cancelRedemption   | 14151 | 13450   | 0        |
-|----------------+--------------------+-------+---------+----------|
-| AccountHandler | completeRedemption | 14241 | 13985   | 0        |
-|----------------+--------------------+-------+---------+----------|
-| AccountHandler | configure          | 14362 | 0       | 0        |
-|----------------+--------------------+-------+---------+----------|
-| AccountHandler | installExecutor    | 14251 | 7033    | 0        |
-|----------------+--------------------+-------+---------+----------|
-| AccountHandler | matureRedemption   | 13974 | 13860   | 0        |
-|----------------+--------------------+-------+---------+----------|
-| AccountHandler | ownerTransfer      | 14043 | 283     | 0        |
-|----------------+--------------------+-------+---------+----------|
-| AccountHandler | startRedemption    | 14536 | 13579   | 0        |
-|----------------+--------------------+-------+---------+----------|
-| AccountHandler | uninstallExecutor  | 14084 | 6995    | 0        |
-╰----------------+--------------------+-------+---------+----------╯
-
-Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 28.32s (28.30s CPU time)
-
-Ran 1 test for test/invariant/RiskControlInvariant.t.sol:RiskControlInvariantTest
-[PASS] invariant_PolicyCountersNeverExceedConfiguredWindow() (runs: 256, calls: 128000, reverts: 69202)
-
-╭----------------+--------------------+-------+---------+----------╮
-| Contract       | Selector           | Calls | Reverts | Discards |
-+==================================================================+
-| AccountHandler | advanceTime        | 14358 | 0       | 0        |
-|----------------+--------------------+-------+---------+----------|
-| AccountHandler | cancelRedemption   | 14151 | 13457   | 0        |
-|----------------+--------------------+-------+---------+----------|
-| AccountHandler | completeRedemption | 14241 | 13985   | 0        |
-|----------------+--------------------+-------+---------+----------|
-| AccountHandler | configure          | 14362 | 0       | 0        |
-|----------------+--------------------+-------+---------+----------|
-| AccountHandler | installExecutor    | 14251 | 7033    | 0        |
-|----------------+--------------------+-------+---------+----------|
-| AccountHandler | matureRedemption   | 13974 | 13859   | 0        |
-|----------------+--------------------+-------+---------+----------|
-| AccountHandler | ownerTransfer      | 14043 | 287     | 0        |
-|----------------+--------------------+-------+---------+----------|
-| AccountHandler | startRedemption    | 14536 | 13586   | 0        |
-|----------------+--------------------+-------+---------+----------|
-| AccountHandler | uninstallExecutor  | 14084 | 6995    | 0        |
-╰----------------+--------------------+-------+---------+----------╯
-
-Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 33.88s (33.87s CPU time)
+Ran 3 tests for test/fuzz/RiskPolicyFuzz.t.sol:RiskPolicyFuzzTest
+[PASS] testFuzz_AmountAboveSingleLimitIsRejected(uint256) (runs: 256, μ: 124689, ~: 124799)
+[PASS] testFuzz_AmountAtOrBelowSingleLimitSucceeds(uint256) (runs: 256, μ: 223262, ~: 222590)
+[PASS] testFuzz_DenylistAlwaysBlocksRecipient(uint160) (runs: 256, μ: 143574, ~: 143558)
+Suite result: ok. 3 passed; 0 failed; 0 skipped; finished in 391.14ms (1.03s CPU time)
 
 Ran 5 tests for test/fuzz/ExecutionDecoderFuzz.t.sol:ExecutionDecoderFuzzTest
 [PASS] testFuzz_ModeSupportMatchesEncodingRules(bytes32) (runs: 256, μ: 7073, ~: 7073)
-[PASS] testFuzz_SingleDecoderRejectsEveryShortEncoding(uint8) (runs: 256, μ: 15900, ~: 15392)
-[PASS] testFuzz_SingleDecoderRoundTripsCanonicalEncoding(uint160,uint256,bytes) (runs: 256, μ: 65595, ~: 61909)
+[PASS] testFuzz_SingleDecoderRejectsEveryShortEncoding(uint8) (runs: 256, μ: 15888, ~: 15392)
+[PASS] testFuzz_SingleDecoderRoundTripsCanonicalEncoding(uint160,uint256,bytes) (runs: 256, μ: 65701, ~: 61909)
 [PASS] test_RejectsNonCanonicalModeVectors() (gas: 10436)
 [PASS] test_SupportsCanonicalSingleAndBatchModes() (gas: 8764)
-Suite result: ok. 5 passed; 0 failed; 0 skipped; finished in 34.06s (34.99s CPU time)
+Suite result: ok. 5 passed; 0 failed; 0 skipped; finished in 558.37ms (734.95ms CPU time)
 
-Ran 40 test suites in 34.13s (184.37s CPU time): 162 tests passed, 0 failed, 0 skipped (162 total tests)
+Ran 2 tests for test/fuzz/RedemptionStateFuzz.t.sol:RedemptionStateFuzzTest
+[PASS] testFuzz_MaturityViewMatchesElapsedTime(uint256) (runs: 256, μ: 24390, ~: 24998)
+[PASS] testFuzz_RedemptionCompletionRespectsDelay(uint256) (runs: 256, μ: 27766, ~: 27825)
+Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 622.93ms (928.89ms CPU time)
+
+Ran 2 tests for test/fuzz/FrequencyWindowFuzz.t.sol:FrequencyWindowFuzzTest
+[PASS] testFuzz_FrequencyLimitRejectsOnlyAfterCount(uint256) (runs: 256, μ: 363784, ~: 427148)
+[PASS] testFuzz_WindowBoundaryResets(uint256) (runs: 256, μ: 522257, ~: 513993)
+Suite result: ok. 2 passed; 0 failed; 0 skipped; finished in 625.32ms (1.00s CPU time)
+
+Ran 1 test for test/invariant/ShapeAdmissionInvariant.t.sol:ShapeAdmissionInvariantTest
+[PASS] invariant_ShapeViolationsNeverExecute() (runs: 256, calls: 128000, reverts: 71466)
+
+╭----------------+---------------------------+-------+---------+----------╮
+| Contract       | Selector                  | Calls | Reverts | Discards |
++=========================================================================+
+| AccountHandler | advanceTime               | 9094  | 0       | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | cancelRedemption          | 9398  | 8687    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | completeRedemption        | 9077  | 8821    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | configure                 | 9163  | 0       | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | installExecutor           | 8943  | 4388    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | matureRedemption          | 9170  | 9034    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | ownerTransfer             | 9133  | 280     | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | startRedemption           | 9113  | 8146    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | tryApproveShape           | 9190  | 0       | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | tryInstallSecondValidator | 9204  | 9204    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | tryReplaceHook            | 9016  | 9016    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | trySelfCallNonGovernance  | 9184  | 0       | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | tryUninstallHook          | 9099  | 9099    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | uninstallExecutor         | 9216  | 4791    | 0        |
+╰----------------+---------------------------+-------+---------+----------╯
+
+Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 32.47s (32.46s CPU time)
+
+Ran 1 test for test/invariant/ModuleLifecycleInvariant.t.sol:ModuleLifecycleInvariantTest
+[PASS] invariant_ProtectedHookRemainsInstalled() (runs: 256, calls: 128000, reverts: 71438)
+
+╭----------------+---------------------------+-------+---------+----------╮
+| Contract       | Selector                  | Calls | Reverts | Discards |
++=========================================================================+
+| AccountHandler | advanceTime               | 9094  | 0       | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | cancelRedemption          | 9398  | 8665    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | completeRedemption        | 9077  | 8822    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | configure                 | 9163  | 0       | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | installExecutor           | 8943  | 4388    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | matureRedemption          | 9170  | 9032    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | ownerTransfer             | 9133  | 297     | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | startRedemption           | 9113  | 8124    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | tryApproveShape           | 9190  | 0       | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | tryInstallSecondValidator | 9204  | 9204    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | tryReplaceHook            | 9016  | 9016    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | trySelfCallNonGovernance  | 9184  | 0       | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | tryUninstallHook          | 9099  | 9099    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | uninstallExecutor         | 9216  | 4791    | 0        |
+╰----------------+---------------------------+-------+---------+----------╯
+
+Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 35.99s (35.98s CPU time)
+
+Ran 1 test for test/invariant/RedemptionInvariant.t.sol:RedemptionInvariantTest
+[PASS] invariant_RedemptionStateMatchesHandlerModel() (runs: 256, calls: 128000, reverts: 71466)
+
+╭----------------+---------------------------+-------+---------+----------╮
+| Contract       | Selector                  | Calls | Reverts | Discards |
++=========================================================================+
+| AccountHandler | advanceTime               | 9094  | 0       | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | cancelRedemption          | 9398  | 8680    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | completeRedemption        | 9077  | 8822    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | configure                 | 9163  | 0       | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | installExecutor           | 8943  | 4388    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | matureRedemption          | 9170  | 9032    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | ownerTransfer             | 9133  | 295     | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | startRedemption           | 9113  | 8139    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | tryApproveShape           | 9190  | 0       | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | tryInstallSecondValidator | 9204  | 9204    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | tryReplaceHook            | 9016  | 9016    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | trySelfCallNonGovernance  | 9184  | 0       | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | tryUninstallHook          | 9099  | 9099    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | uninstallExecutor         | 9216  | 4791    | 0        |
+╰----------------+---------------------------+-------+---------+----------╯
+
+Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 36.44s (36.43s CPU time)
+
+Ran 1 test for test/invariant/RiskControlInvariant.t.sol:RiskControlInvariantTest
+[PASS] invariant_PolicyCountersNeverExceedConfiguredWindow() (runs: 256, calls: 128000, reverts: 71461)
+
+╭----------------+---------------------------+-------+---------+----------╮
+| Contract       | Selector                  | Calls | Reverts | Discards |
++=========================================================================+
+| AccountHandler | advanceTime               | 9094  | 0       | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | cancelRedemption          | 9398  | 8674    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | completeRedemption        | 9077  | 8822    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | configure                 | 9163  | 0       | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | installExecutor           | 8943  | 4388    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | matureRedemption          | 9170  | 9035    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | ownerTransfer             | 9133  | 299     | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | startRedemption           | 9113  | 8133    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | tryApproveShape           | 9190  | 0       | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | tryInstallSecondValidator | 9204  | 9204    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | tryReplaceHook            | 9016  | 9016    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | trySelfCallNonGovernance  | 9184  | 0       | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | tryUninstallHook          | 9099  | 9099    | 0        |
+|----------------+---------------------------+-------+---------+----------|
+| AccountHandler | uninstallExecutor         | 9216  | 4791    | 0        |
+╰----------------+---------------------------+-------+---------+----------╯
+
+Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 43.56s (43.55s CPU time)
+
+Ran 11 tests for test/unit/account/ShapeAdmission.t.sol:ShapeAdmissionTest
+[PASS] test_ActiveRejectsSameShapes() (gas: 148603)
+[PASS] test_RedeemedAllowsGovernanceSelfCall() (gas: 764659)
+[PASS] test_RedeemedAllowsStandardTransfers() (gas: 392934)
+[PASS] test_RedeemedBatchAllowsGovernanceAndTransfer() (gas: 755998)
+[PASS] test_RedeemedRejectsApprove() (gas: 253914)
+[PASS] test_RedeemedRejectsNonGovernanceSelfCall() (gas: 263930)
+[PASS] test_RedeemedRejectsTransferFrom() (gas: 265960)
+[PASS] test_RedeemedRejectsUnknownSelector() (gas: 242074)
+[PASS] test_RedeemedRejectsZeroAmountTransfer() (gas: 265650)
+[PASS] test_RedeemedRejectsZeroTarget() (gas: 222189)
+[PASS] test_RedeemedRejectsZeroValueNative() (gas: 223633)
+Suite result: ok. 11 passed; 0 failed; 0 skipped; finished in 43.63s (67.61ms CPU time)
+
+Ran 43 test suites in 43.74s (196.33s CPU time): 177 tests passed, 0 failed, 0 skipped (177 total tests)
 
 ╭----------------------------------------------+-------------------+-------------------+------------------+------------------╮
 | File                                         | % Lines           | % Statements      | % Branches       | % Funcs          |
@@ -399,7 +486,7 @@ Ran 40 test suites in 34.13s (184.37s CPU time): 162 tests passed, 0 failed, 0 s
 |----------------------------------------------+-------------------+-------------------+------------------+------------------|
 | script/verify/VerifyPermissions.s.sol        | 0.00% (0/11)      | 0.00% (0/13)      | 0.00% (0/6)      | 0.00% (0/1)      |
 |----------------------------------------------+-------------------+-------------------+------------------+------------------|
-| src/account/AccountExecutionGuard.sol        | 100.00% (26/26)   | 100.00% (32/32)   | 100.00% (7/7)    | 100.00% (3/3)    |
+| src/account/AccountExecutionGuard.sol        | 100.00% (27/27)   | 100.00% (33/33)   | 100.00% (7/7)    | 100.00% (3/3)    |
 |----------------------------------------------+-------------------+-------------------+------------------+------------------|
 | src/account/GuardedAccountFactory.sol        | 100.00% (41/41)   | 93.48% (43/46)    | 60.00% (6/10)    | 100.00% (8/8)    |
 |----------------------------------------------+-------------------+-------------------+------------------+------------------|
@@ -407,11 +494,11 @@ Ran 40 test suites in 34.13s (184.37s CPU time): 162 tests passed, 0 failed, 0 s
 |----------------------------------------------+-------------------+-------------------+------------------+------------------|
 | src/governance/ModuleLifecycleGuard.sol      | 100.00% (17/17)   | 100.00% (27/27)   | 100.00% (10/10)  | 100.00% (3/3)    |
 |----------------------------------------------+-------------------+-------------------+------------------+------------------|
-| src/hooks/RiskControlHook.sol                | 95.95% (71/74)    | 97.00% (97/100)   | 70.83% (17/24)   | 100.00% (12/12)  |
+| src/hooks/RiskControlHook.sol                | 95.65% (66/69)    | 96.43% (81/84)    | 70.83% (17/24)   | 100.00% (11/11)  |
 |----------------------------------------------+-------------------+-------------------+------------------+------------------|
 | src/libraries/EntryPointConfig.sol           | 100.00% (3/3)     | 100.00% (4/4)     | 100.00% (1/1)    | 100.00% (1/1)    |
 |----------------------------------------------+-------------------+-------------------+------------------+------------------|
-| src/libraries/ExecutionDecoder.sol           | 98.00% (98/100)   | 96.97% (128/132)  | 77.78% (14/18)   | 100.00% (19/19)  |
+| src/libraries/ExecutionDecoder.sol           | 98.31% (116/118)  | 98.12% (157/160)  | 85.71% (18/21)   | 100.00% (23/23)  |
 |----------------------------------------------+-------------------+-------------------+------------------+------------------|
 | src/policies/AmountLimitPolicy.sol           | 100.00% (40/40)   | 100.00% (36/36)   | 87.50% (14/16)   | 100.00% (9/9)    |
 |----------------------------------------------+-------------------+-------------------+------------------+------------------|
@@ -419,7 +506,7 @@ Ran 40 test suites in 34.13s (184.37s CPU time): 162 tests passed, 0 failed, 0 s
 |----------------------------------------------+-------------------+-------------------+------------------+------------------|
 | src/policies/FrequencyLimitPolicy.sol        | 100.00% (36/36)   | 100.00% (32/32)   | 84.62% (11/13)   | 100.00% (9/9)    |
 |----------------------------------------------+-------------------+-------------------+------------------+------------------|
-| src/policies/PolicyManager.sol               | 99.16% (118/119)  | 95.54% (107/112)  | 85.00% (34/40)   | 100.00% (27/27)  |
+| src/policies/PolicyManager.sol               | 99.16% (118/119)  | 96.43% (108/112)  | 87.50% (35/40)   | 100.00% (27/27)  |
 |----------------------------------------------+-------------------+-------------------+------------------+------------------|
 | src/redemption/RedemptionManager.sol         | 100.00% (42/42)   | 94.44% (34/36)    | 87.50% (14/16)   | 100.00% (11/11)  |
 |----------------------------------------------+-------------------+-------------------+------------------+------------------|
@@ -429,19 +516,19 @@ Ran 40 test suites in 34.13s (184.37s CPU time): 162 tests passed, 0 failed, 0 s
 |----------------------------------------------+-------------------+-------------------+------------------+------------------|
 | test/fixtures/AccountFixture.sol             | 100.00% (9/9)     | 100.00% (8/8)     | 100.00% (0/0)    | 100.00% (1/1)    |
 |----------------------------------------------+-------------------+-------------------+------------------+------------------|
-| test/fixtures/BaseTest.sol                   | 94.44% (34/36)    | 93.55% (29/31)    | 100.00% (0/0)    | 90.00% (9/10)    |
+| test/fixtures/BaseTest.sol                   | 100.00% (36/36)   | 100.00% (31/31)   | 100.00% (0/0)    | 100.00% (10/10)  |
 |----------------------------------------------+-------------------+-------------------+------------------+------------------|
 | test/fixtures/CanonicalEntryPointFixture.sol | 100.00% (3/3)     | 100.00% (2/2)     | 100.00% (0/0)    | 100.00% (1/1)    |
 |----------------------------------------------+-------------------+-------------------+------------------+------------------|
 | test/fixtures/ForkFixture.sol                | 0.00% (0/29)      | 0.00% (0/39)      | 0.00% (0/18)     | 0.00% (0/2)      |
 |----------------------------------------------+-------------------+-------------------+------------------+------------------|
-| test/handlers/AccountHandler.sol             | 100.00% (34/34)   | 100.00% (26/26)   | 100.00% (2/2)    | 100.00% (10/10)  |
+| test/handlers/AccountHandler.sol             | 96.15% (50/52)    | 94.87% (37/39)    | 100.00% (4/4)    | 100.00% (15/15)  |
 |----------------------------------------------+-------------------+-------------------+------------------+------------------|
-| test/mocks/InvariantMocks.sol                | 0.00% (0/2)       | 0.00% (0/1)       | 100.00% (0/0)    | 0.00% (0/1)      |
+| test/mocks/InvariantMocks.sol                | 0.00% (0/5)       | 0.00% (0/3)       | 100.00% (0/0)    | 0.00% (0/2)      |
 |----------------------------------------------+-------------------+-------------------+------------------+------------------|
 | test/mocks/MockContracts.sol                 | 86.79% (138/159)  | 85.92% (122/142)  | 48.57% (17/35)   | 86.27% (44/51)   |
 |----------------------------------------------+-------------------+-------------------+------------------+------------------|
 | test/mocks/MockFailingHook.sol               | 66.67% (8/12)     | 75.00% (6/8)      | 0.00% (0/2)      | 60.00% (3/5)     |
 |----------------------------------------------+-------------------+-------------------+------------------+------------------|
-| Total                                        | 71.44% (918/1285) | 68.59% (952/1388) | 54.49% (188/345) | 82.84% (222/268) |
+| Total                                        | 71.97% (950/1320) | 69.21% (980/1416) | 55.71% (195/350) | 83.39% (231/277) |
 ╰----------------------------------------------+-------------------+-------------------+------------------+------------------╯

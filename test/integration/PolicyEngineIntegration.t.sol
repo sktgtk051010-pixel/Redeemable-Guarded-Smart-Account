@@ -104,6 +104,17 @@ contract PolicyEngineIntegrationTest is AccountFixture {
         assertEq(token.balanceOf(recipient), 100 ether);
     }
 
+    // 拉黑代币合约本身：ERC-20 转账中 target 与 asset 同为代币地址，命中 BlacklistedTarget
+    function test_DenylistedTokenAddressBlocksERC20TransferAsBlacklistedTarget() public {
+        _queueDenylist(account, address(token), true);
+
+        vm.expectRevert(abi.encodeWithSelector(DenylistPolicy.BlacklistedTarget.selector, address(token)));
+        vm.prank(owner);
+        account.execute(SINGLE_MODE, _singleToken(address(token), recipient, 1 ether));
+
+        assertEq(token.balanceOf(recipient), 0, "denylisted token call must not move funds");
+    }
+
     // 测试后续策略失败时之前的状态变更不会持久化
     function test_FailedLaterPolicyDoesNotPersistEarlierPolicyMutation() public {
         policyManager.queueLimitPolicyUpdate(

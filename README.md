@@ -182,7 +182,7 @@ forge test --no-match-path 'test/fork/**'
 forge test --match-path 'test/fork/*.t.sol'
 ```
 
-最近一次本地回归记录为 2026-12-23，源码基线 commit `c484276`、工具链 forge 1.7.1、Solc 0.8.27：`forge fmt --check`、`forge build` 与非 Fork 回归均通过；非 Fork 为 158 passed、0 failed、0 skipped（37 个 suite）。`test/fork/` 下的 Fork 套件需要注入 RPC，最近一次本地回归未执行，当次历史结果未留存 commit 与 Forge 版本，详见 `spec/08` §9.2。覆盖率必须按下方“主源码口径”读取，不能把脚本、测试夹具和 Mock 纳入主源码指标。
+最近一次本地回归记录为 2026-12-23，源码基线 commit `c484276`、工具链 forge 1.7.1、Solc 0.8.27：`forge fmt --check`、`forge build` 与非 Fork 回归均通过；非 Fork 为 160 passed、0 failed、0 skipped（39 个 suite；其中 2 个用例为本轮评审新增，见 `spec/08` §9.1.1）。`test/fork/` 下的 Fork 套件需要注入 RPC，最近一次本地回归未执行，当次历史结果未留存 commit 与 Forge 版本，详见 `spec/08` §9.2。覆盖率必须按下方“主源码口径”读取，不能把脚本、测试夹具和 Mock 纳入主源码指标。
 
 ## 当前边界
 

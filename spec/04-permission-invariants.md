@@ -21,7 +21,7 @@
 | 编号 | 精确表述 | 适用条件 | 信任假设 | 潜在违反路径 | 验证方式 | 测试用例 |
 | --- | --- | --- | --- | --- | --- | --- |
 | INV-01 | 任意受支持资产转出必须先通过与账户绑定的 RiskControlHook；未知或未接入的入口必须失败 | Account 未处于 Redeemed | 账户实现没有隐藏执行入口 | `executeUserOp` 或 Executor 绕过内部 `_executeWithRisk` | 入口覆盖、调用追踪、负向测试 | T-01,T-02,T-05 |
-| INV-02 | denylist 目标或资产的调用在目标调用发生前 revert | Active/Pending/Redeemable | denylist 读取未被篡改 | 只检查 token 而不检查收款人；批量漏项 | 单元 + batch fuzz | T-06,T-09 |
+| INV-02 | denylist 目标、资产或收款人的调用在目标调用发生前 revert | Active/Pending/Redeemable | denylist 读取未被篡改 | 只检查 token 而不检查收款人；批量漏项 | 单元 + batch fuzz | T-06a,T-06b,T-06c,T-09 |
 | INV-03 | 限额计量按资产原始单位分三种口径，都不能因 batch 拆分绕过：① `maxSingleAmount` 对**每个资产子调用**单独比较；② `maxWindowAmount` 累加当前窗口内该资产**已通过子调用的金额**；③ `maxTxCount` 按该资产**子调用个数**累加（每个子调用 +1）。同一批对同一资产转 2 与 3：两笔各自与单笔上限比较，`spentInWindow += 5`、`txCount += 2`；拆成 2+3 不能绕过窗口金额，只多耗一次次数配额 | 当前 policy enabled | 时间戳单调且 EVM 算术检查正确 | 整数溢出、不同 decimals、batch 只检查总额或只检查单项、把次数按金额单位累加 | 边界/fuzz/invariant | T-07,T-08,T-09 |
 | INV-04 | RiskControlHook 与三个策略不具备转移账户资产、修改 Owner、安装或卸载模块的权限 | 所有状态 | 账户没有给模块隐式 self-call 权限 | Hook/Policy 通过回调或账户自调用提升权限 | 权限矩阵、恶意模块、代码审查 | T-17,T-18 |
 | INV-05 | `uninstallModule(TYPE_HOOK, riskHook)` 在 Redeemed 前后均不能通过普通卸载成功 | Hook 已安装 | 账户模块注册表按项目语义执行 | Owner batch/self-call/Executor 调用卸载 | 正常/攻击路径测试 | T-10,T-11,T-12 |
@@ -56,7 +56,7 @@ PolicyAdmin 同样是一次绑定、不可轮换的治理地址。它不能直�
 | 不变量 | 实际强制点 | 主要入口 | 失败信号/状态 | 直接验证 |
 | --- | --- | --- | --- | --- |
 | INV-01 | `GuardedSmartAccount._executeWithRisk`：非 Redeemed 状态下统一调用绑定 `riskHook` 的 `preCheck`/`postCheck`；`isRiskBypassed()` 成立时完全不调用 Hook | `executeUserOp`、`execute`、`executeFromExecutor` | `NotInitialized`、`Unauthorized`、Hook 错误 | T-01,T-02,T-05,T-31 |
-| INV-02/03 | `RiskControlHook._checkPolicies`、`PolicyManager.checkBatch` 和三个策略 `check` | single/batch execution | denylist、资产未配置、金额/次数超限 | T-06–T-09 |
+| INV-02/03 | `RiskControlHook._checkPolicies`、`PolicyManager.checkBatch` 和三个策略 `check` | single/batch execution | denylist、资产未配置、金额/次数超限 | T-06a–T-06c,T-07–T-09 |
 | INV-04/05 | `ModuleLifecycleGuard`、Account caller 检查、受保护 Hook 地址检查、`RiskControlHook.onUninstall` 永久失败 | `installModule`、`uninstallModule` | `Unauthorized`、`The protected hook cannot be uninstalled` | T-10,T-11,T-17 |
 | INV-06 | Account `installed[MODULE_TYPE_EXECUTOR][msg.sender]`、非 Redeemed 状态和 `target != address(this)` 检查 | `executeFromExecutor` | `UnsupportedExecutor`、Executor 状态/账户目标错误 | T-12,T-16 |
 | INV-07 | Hook 仅放行有限治理 selector；Executor 入口额外拒绝所有账户 self-call | self-call execution | `ExecutorCannotCallAccount` | T-11,T-12 |
@@ -79,6 +79,6 @@ P0：INV-01、04、05、08、09、12、16；P1：INV-02、03、06、07、10、13
 
 ## 6. 当前验证状态与解释边界
 
-当前仓库已完成 `forge build` 和 `forge fmt --check`；非 Fork 回归为 158 passed、0 failed、0 skipped（37 个 suite）。Fork 套件需注入 RPC，最近一次本地回归未执行。测试覆盖本项目定义的 INV-01–INV-16 核心路径；结论适用于本项目枚举的账户、入口和资产语义。
+当前仓库已完成 `forge build` 和 `forge fmt --check`；非 Fork 回归为 160 passed、0 failed、0 skipped（39 个 suite）。Fork 套件需注入 RPC，最近一次本地回归未执行。测试覆盖本项目定义的 INV-01–INV-16 核心路径；结论适用于本项目枚举的账户、入口和资产语义。
 
 这些不变量只覆盖本项目枚举的账户、入口和资产语义，不覆盖任意 ERC-20、任意模块、任意代理、链下服务或 Owner 私钥安全；这些内容属于产品信任边界。

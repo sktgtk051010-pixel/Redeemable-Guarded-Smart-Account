@@ -46,6 +46,8 @@ Date:
 
 表格保留原始测试设计与验收编号；实际执行结论以第 9 节记录为准。未配置外部 ERC-20 地址的测试必须保留为 skipped，不能写成通过。
 
+denylist 用例必须写清“拉黑的是哪一个字段”：ERC-20 转账中 `asset` 与 `target` 同为代币地址，拉黑代币命中 `BlacklistedTarget`，`BlacklistedAsset` 在账户路径上不可达；只拉黑收款人才命中 `BlacklistedRecipient`。`BlacklistedAsset` 仅在直接构造 `RiskContext` 的策略单元测试（`DenylistPolicy.t.sol`）中覆盖，不得写成账户级预期。
+
 ## 5. 关键用例矩阵
 
 | 编号 | 类型 | 前置条件 | 操作 | 预期结果 | 不变量 | 优先级 | 结果 |
@@ -55,7 +57,9 @@ Date:
 | T-03 | 失败路径 | Active | 发送 delegatecall mode | 在目标调用前 revert `UnsupportedExecutionMode` | INV-12 | P0 | 已验证 |
 | T-04 | 失败路径 | Active | 发送 staticcall、try-mode 或未知 mode | revert，不改变规则/计数 | INV-12 | P0 | 已验证 |
 | T-05 | 入口覆盖 | Active | 通过 `executeUserOp`、普通 execute、未安装 Executor 分别调用 | 受支持路径统一进 Hook；未授权入口失败 | INV-01/06 | P0 | 已验证 |
-| T-06 | 单元 | denylist target=true | 转 ETH 或 ERC-20 至 denylist 地址 | `BlacklistedTarget`（兼容 Error 名称），目标未被调用 | INV-02 | P0 | 已验证 |
+| T-06a | 单元/集成 | ETH 转账，目标地址 R 已列入 denylist | 账户转 ETH 给 R | revert `BlacklistedTarget(R)`；R 余额不变 | INV-02 | P0 | 已验证 |
+| T-06b | 单元/集成 | ERC-20 代币合约地址 T 已列入 denylist | 账户调用 `T.transfer(R, amt)` | revert `BlacklistedTarget(T)`（T 同时是 target 与 asset，命中第一条）；转账未执行 | INV-02 | P0 | 已验证：`PolicyEngineIntegration.t.sol::test_DenylistedTokenAddressBlocksERC20TransferAsBlacklistedTarget` |
+| T-06c | 单元/集成 | 仅收款人 R 已列入 denylist，T 未拉黑 | 账户调用 `T.transfer(R, amt)` | revert `BlacklistedRecipient(R)`；转账未执行 | INV-02 | P0 | 已验证：`PolicyEngineIntegration.t.sol::test_ThreePoliciesComposeAcrossAnAccountExecution` |
 | T-07 | 单元/边界 | maxSingle=n | amount=n 成功，n+1 失败 | 单笔边界严格按 raw unit | INV-03 | P0 | 已验证 |
 | T-08 | 单元/时间 | window limit/count 已部分使用 | 达到 limit 前后分别交易；跨窗口交易；窗口到期后继续交易 | 额度/次数边界准确；跨窗清零且剩余额度不结转；`windowEnd == 0` 时首笔自动开窗 | INV-03 | P0 | 已验证 |
 | T-09 | Fuzz | 随机 batch、token、selector、长度 | 构造任意混合 calldata | 只能接受枚举形状；不合法输入 fail-closed | INV-02/03/12 | P0 | 已验证 |
@@ -88,7 +92,8 @@ Date:
 | T-33 | 合约 Owner 验签 | Owner 为 ERC-1271 合约（多签） | 分别返回 magic 值、`0xffffffff`、验签调用本身 revert | 前两种分别为 `validationData = 0` / `1`；revert 降级为 `1` 而不再向外抛出 | INV-01 | P1 | 已验证 |
 | T-34 | Validator 切换 | A 在装为当前 Validator | 直接安装不同地址 B；卸载 A 后查询并提交 UserOperation；再安装 B；另跑 B 的 `onInstall` 失败变体 | 装 B revert `ModuleAlreadyInstalled(1, A)`；卸载后 `validator() == address(0)` 且 `validateUserOp` revert `InvalidUserOperation()`；Owner 直接调用仍可转账与安装；装 B 后 `validator() == B`；`onInstall` 失败后仍为 `address(0)` 且由 Owner 直接调用修复 | INV-18 | P1 | 已验证（`test/integration/ValidatorSwitch.t.sol` 4 个用例） |
 | T-35 | 批量计量口径 | 同一批对同一资产发起多个子调用 | 转 2 与 3 两个子调用；再用三个 2 ether 子调用越过 5 ether 窗口上限 | 前者 `spentInWindow == 5`、`txCount == 2`；后者 revert `WindowAmountExceeded` 且计数回滚为 0 | INV-03 | P1 | 已验证（`test/integration/BatchMeteringIntegration.t.sol` 2 个用例） |
-| T-35 | 集成/开户初值 | 刚完成 `createAccount` 与初始化的账户，余额充足，PolicyAdmin 尚未配置 | 首笔小额 ETH 转账；排队整体配置但未到期再转一次；`execute` 生效后再转一次；另测只排 `queueAmountPolicyUpdate` 并生效后转一次 | 第一次 revert `PolicyMissing(address(0))` 且计数不变；未到期那次仍 `PolicyMissing`；生效后那次成功并开窗计数；只排金额段时仍 `PolicyMissing` | INV-01/10 | P0 | 未执行：现有 `PolicyMissing` 断言只在策略单元测试内，账户级缺少开户初值用例 |
+| T-36 | 集成/旁路边界 | 账户已 `completeRedemption` 进入 Redeemed；持有的 ERC-20 从未配置过策略 | 对该代币发起 `transfer(R, amt)`；再对同一代币在 Active 账户上发起同样调用作对照 | Active 账户 revert `PolicyMissing(asset)`；Redeemed 账户转账成功、余额按名义值变化、不产生任何策略事件 | INV-08/15 | P1 | 已验证：`RedemptionGovernanceIntegration.t.sol::test_UnconfiguredAssetIsRejectedWhileActiveAndAllowedAfterRedemption` |
+| T-37 | 集成/开户初值 | 刚完成 `createAccount` 与初始化的账户，余额充足，PolicyAdmin 尚未配置 | 首笔小额 ETH 转账；排队整体配置但未到期再转一次；`execute` 生效后再转一次；另测只排 `queueAmountPolicyUpdate` 并生效后转一次 | 第一次 revert `PolicyMissing(address(0))` 且计数不变；未到期那次仍 `PolicyMissing`；生效后那次成功并开窗计数；只排金额段时仍 `PolicyMissing` | INV-01/10 | P0 | 未执行：现有 `PolicyMissing` 断言只在策略单元测试内，账户级缺少开户初值用例 |
 
 ## 6. 单元测试细分
 
@@ -105,7 +110,7 @@ Date:
 - `EntryPointBinding`: Account/Factory 拒绝零地址、EOA、非 canonical 合约；测试替身只能放置到项目锁定的 canonical 地址，不能放宽生产构造器校验。
 - `OwnerValidator`: 65 字节签名、`v/r/s` 边界、错误账户、错误 digest、共享 Validator 的账户隔离、无效签名返回 `SIG_VALIDATION_FAILED`，以及 Account 对 `validationData` 的原样透传；补充非零 packed validationData（含 validAfter/validUntil）的 Account/EntryPoint 集成边界；合约 Owner 走 ERC-1271：magic 值通过、`0xffffffff` 失败、验签调用本身 revert 时降级为 `1`。不在 Validator 中测试 nonce 写入，因为 nonce 由 EntryPoint 管理。
 - `PolicyManagerConfig`: `AmountInput` / `FrequencyInput` 的零额度语义、`windowSeconds` 非零、单笔上限不大于窗口上限、pending 生效时间、取消和重复执行、配置段隔离（调整一条策略不覆盖另一条）、专用入口不改写 `enabled`、待生效配置不可被二次排队覆盖、窗口中途调参不清空计数、`resetWindow` 不受 `policyDelay` 约束并发出 `WindowReset`。
-- `DenylistPolicy`: 目标地址与资产地址分别 denylist，queue/execute/cancel 全部走 delay，同一 `(account, target)` 已有待生效项时再次排队 revert `PolicyUpdatePending`，未配置账户和非 PolicyAdmin 失败。
+- `DenylistPolicy`: 目标地址、资产地址、收款人分别作为三个独立 key 检查，顺序为 target → asset → recipient，对应 `BlacklistedTarget`/`BlacklistedAsset`/`BlacklistedRecipient`；queue/execute/cancel 全部走 delay，同一 `(account, target)` 已有待生效项时再次排队 revert `PolicyUpdatePending`，未配置账户和非 PolicyAdmin 失败。账户路径上 asset 分支不可达（ERC-20 中转 account 的 asset 等于 target，ETH 中 asset 为零地址且 `setDenylisted` 拒绝零地址），账户级预期按 target 与 recipient 两条写。
 - `RiskControlHookContext`: `preCheck` 返回的完整 account/caller/value/mode/executionCalldata/contextHash/bypassed 编码、`postCheck` 的 account 约束和 contextHash 重算，以及篡改上下文失败。
 - `RedemptionState`: `Active -> RedemptionPending -> Redeemable -> Redeemed`、Pending 取消、边界时间、公开 mature、Owner-only complete，以及 Redeemed 后账户侧不再调用 Hook 但不卸载。
 - `ModuleLifecycle`: 已有 Validator 时安装第二个不同地址必须 revert `ModuleAlreadyInstalled`；卸载当前 Validator 后 `validator() == address(0)` 且 `validateUserOp` revert `InvalidUserOperation()`；重新安装后 `validator()` 指向新模块；新模块 `onInstall` 失败时保持无 Validator 且 Owner 直接调用仍可修复。
@@ -118,10 +123,10 @@ Date:
 | 不变量 | 直接用例 | 还需的集成证据 |
 | --- | --- | --- |
 | INV-01/06/07 | T-01、T-02、T-05、T-11、T-12、T-31、T-33 | EntryPoint `handleOps`、direct owner、account self-call、Executor selector 覆盖、Hook 恒失败时的旁路边界、合约 Owner 的 ERC-1271 验签 |
-| INV-02/03/12 | T-03、T-04、T-06–T-09、T-21a、T-35 | 单笔与 batch 的每子调用解析、未知 mode/selector fail-closed、同资产多子调用的金额累加与次数按子调用计数 |
+| INV-02/03/12 | T-03、T-04、T-06a–T-06c、T-07–T-09、T-21a、T-35 | 单笔与 batch 的每子调用解析、未知 mode/selector fail-closed、同资产多子调用的金额累加与次数按子调用计数 |
 | INV-04/05/11 | T-10、T-11、T-17、T-18、T-21b | 初始化/卸载回调重入、Hook 永久拒绝卸载、模块表前后状态 |
-| INV-08/09/15 | T-13–T-15、T-22、T-31 | 时间推进、事件顺序、Owner key compromised 模型、Hook 故障下赎回后仍可转出 |
-| INV-10 | T-19、T-32 | PolicyAdmin 与 Account Owner 角色不能互相替代；限额与名单两条延迟队列都不接受二次排队覆盖 |
+| INV-08/09/15 | T-13–T-15、T-22、T-31、T-36 | 时间推进、事件顺序、Owner key compromised 模型、Hook 故障下赎回后仍可转出、Redeemed 后未配置资产可转出的准入边界 |
+| INV-10 | T-19、T-32、T-37 | PolicyAdmin 与 Account Owner 角色不能互相替代；限额与名单两条延迟队列都不接受二次排队覆盖；注册后空账本阶段转账必须 fail-closed |
 | INV-13/14 | T-20、T-23、T-24 | 失败回滚、普通 storage、跨账户隔离 |
 | INV-16 | T-27 | canonical v0.7 EntryPoint 绑定：Account/Factory 构造器、部署脚本、Fork fixture 与测试替身统一要求固定地址且链上存在代码 |
 | INV-17 | T-02 | prefund 支付是 `validateUserOp` 内的裸 call，不调用 Hook、不进入三条策略、不写窗口计数 |
@@ -160,6 +165,17 @@ Date:
 | `forge snapshot --no-match-path 'test/fork/**'` | 未建立入库基线：`.gas-snapshot` 当前不入库，CI 只生成并上传 artifact，见 T-25。Gas snapshot 只作性能回归基线，不改变功能与权限结论 |
 
 上表每个数字都对应 `c484276` 这一次运行；没有运行过的行不出现在 9.1。
+
+### 9.1.1 本轮评审追加的验证（工作区，未提交）
+
+在 `c484276` 之上新增 2 个用例后重跑，结果如下。这些数字不属于 9.1 的基线：提交后应把基线 commit 更新为本次提交并重跑，才能按 9.1 的四要素复核。
+
+| 命令/范围 | 实际结果 |
+| --- | --- |
+| `forge test --no-match-path 'test/fork/**'` | 160 passed、0 failed、0 skipped（39 个 suite）；新增用例为 `PolicyEngineIntegration.t.sol::test_DenylistedTokenAddressBlocksERC20TransferAsBlacklistedTarget`（T-06b）与 `RedemptionGovernanceIntegration.t.sol::test_UnconfiguredAssetIsRejectedWhileActiveAndAllowedAfterRedemption`（T-36） |
+| `forge coverage --report summary --no-match-path 'test/fork/**'` | 160 passed、0 failed、0 skipped；`src/` 加权总计仍为 98.58% lines、95.83% statements、79.34% branches、100% functions（新用例只走既有分支，覆盖率未变）；本次全仓库汇总为 71.44% lines、68.59% statements、54.49% branches、82.84% functions，与 9.1 记录的 73.70%/71.40%/57.10%/83.58% 不一致，差异来自两次运行的包含范围不同，复核时以同一条命令的输出为准 |
+
+注意：本轮同时修正了 `spec/08` §5 中重复的两个 `T-35` 编号——批量计量口径保留 `T-35`，开户初值改为 `T-37`，旁路边界为 `T-36`。
 
 ### 9.2 历史记录（当次未留存基线，不可复核）
 

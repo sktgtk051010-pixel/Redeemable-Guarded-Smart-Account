@@ -111,6 +111,12 @@ contract GuardedSmartAccountTest is AccountFixture {
         vm.prank(owner);
         account.execute(BATCH_MODE, abi.encode(new Execution[](0)));
 
+        // 空批次在任何目标调用和策略计量之前就被拒绝，窗口金额与次数都不得消耗
+        (PolicyTypes.AmountPolicy memory emptyBatchAmount, PolicyTypes.FrequencyPolicy memory emptyBatchFrequency) =
+            policyManager.assetPolicies(address(account), address(0));
+        assertEq(emptyBatchAmount.spentInWindow, 0, "empty batch must not consume window amount");
+        assertEq(emptyBatchFrequency.txCount, 0, "empty batch must not consume frequency quota");
+
         vm.expectRevert(ExecutionDecoder.ZeroAmount.selector);
         vm.prank(owner);
         account.execute(SINGLE_MODE, abi.encodePacked(address(target), uint256(0), bytes("")));

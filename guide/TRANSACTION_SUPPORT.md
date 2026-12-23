@@ -9,7 +9,7 @@
 1. `abi.encodePacked(target, value, bytes(""))` 形式的 ETH 转账；
 2. `target` 为 Token、`value == 0`、calldata 恰好为 `transfer(address,uint256)` ABI 编码且金额非零的 ERC-20 转账。
 
-Batch 使用 `Execution[]` ABI 编码，每个元素都必须满足相同规则。执行采用 fail-on-error 语义：任一目标失败，整笔交易回滚，不提供 try-mode 或部分成功。
+Batch 使用 `Execution[]` ABI 编码，每个元素都必须满足相同规则。**批内至少要有 1 个元素**：编码正确的空数组（`Execution[]` 长度为 0）不是“什么都不做的成功交易”，而是直接 revert `EmptyExecutionBatch`，不执行任何转账、不消耗额度或次数。执行采用 fail-on-error 语义：任一目标失败，整笔交易回滚，不提供 try-mode 或部分成功。
 
 ## 2. 支持矩阵
 

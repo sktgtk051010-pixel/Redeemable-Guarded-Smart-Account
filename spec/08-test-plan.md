@@ -62,7 +62,7 @@ denylist 用例必须写清“拉黑的是哪一个字段”：ERC-20 转账中 
 | T-06c | 单元/集成 | 仅收款人 R 已列入 denylist，T 未拉黑 | 账户调用 `T.transfer(R, amt)` | revert `BlacklistedRecipient(R)`；转账未执行 | INV-02 | P0 | 已验证：`PolicyEngineIntegration.t.sol::test_ThreePoliciesComposeAcrossAnAccountExecution` |
 | T-07 | 单元/边界 | maxSingle=n | amount=n 成功，n+1 失败 | 单笔边界严格按 raw unit | INV-03 | P0 | 已验证 |
 | T-08 | 单元/时间 | window limit/count 已部分使用 | 达到 limit 前后分别交易；跨窗口交易；窗口到期后继续交易 | 额度/次数边界准确；跨窗清零且剩余额度不结转；`windowEnd == 0` 时首笔自动开窗 | INV-03 | P0 | 已验证 |
-| T-09 | Fuzz | 随机 batch、token、selector、长度 | 构造任意混合 calldata | 只能接受枚举形状；不合法输入 fail-closed | INV-02/03/12 | P0 | 已验证 |
+| T-09 | Fuzz | 随机 batch、token、selector、长度；另含“编码正确的空数组”这一边界输入 | 构造任意混合 calldata；对 `abi.encode(new Execution[](0))` 单独提交一次批量 | 空数组 revert `EmptyExecutionBatch`，不执行任何转账、`spentInWindow` 与 `txCount` 均不增加；其余不合法输入 fail-closed，只接受枚举形状 | INV-02/03/12 | P0 | 已验证：`GuardedSmartAccount.t.sol::test_RevertWhen_InvalidSingleEncodingOrEmptyBatchOrCallShape`（含两项计数断言）、`ExecutionDecoder.t.sol`、`PolicyManager.t.sol` |
 | T-10 | 权限 | Hook installed，Active | Owner 调用普通 uninstall Hook | revert `The protected hook cannot be uninstalled` | INV-05 | P0 | 已验证 |
 | T-11 | 集成/攻击路径 | Active | Owner UserOp 自调用 uninstall/config/execute | 不能绕过受保护 Hook | INV-05/07 | P0 | 已验证 |
 | T-12 | 权限 | 无 Executor 安装，或 Executor 未登记 | 直接调用 `executeFromExecutor`；安装真实 Executor 后分别执行普通资产调用、账户 self-call 和治理调用 | 未登记时 revert `UnsupportedExecutor`；普通合规调用进入 Hook；self-call 及治理调用 revert `ExecutorCannotCallAccount` | INV-05/06/07 | P0 | 已验证 |

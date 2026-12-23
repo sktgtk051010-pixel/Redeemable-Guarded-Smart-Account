@@ -1,0 +1,14 @@
+# 换行统一：仓库内容一律以 LF 存储与检出。
+# 背景：Windows 上 core.autocrlf=true 会让 git 在 add 时提示
+# "LF will be replaced by CRLF the next time Git touches it"，并可能在后续
+# 检出/回写时把整文件换行改写，污染 diff。显式声明 eol=lf 后，工作区与索引
+# 都保持 LF，告警消失，diff 只反映真实内容变化。
+*.sol  text eol=lf
+*.md   text eol=lf
+*.toml text eol=lf
+*.json text eol=lf
+
+# 二进制/生成物不参与换行归一化
+*.png  binary
+*.jpg  binary
+*.pdf  binary

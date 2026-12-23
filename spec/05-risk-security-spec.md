@@ -8,7 +8,7 @@
 
 | 编号 | 攻击者能力与前置条件 | 影响资产/状态 | 计划防护 | 对应测试 | 残余风险 |
 | --- | --- | --- | --- | --- | --- |
-| RSK-01 Owner 签名泄露 | 攻击者获得有效 Owner 私钥 | 可签名合法 UserOp，可能排队赎回或按当前规则转账 | 所有规则在链上；赎回必须等待；无即时 Hook 卸载 | T-15,T-22 | 等待期结束后仍可能旁路；不是私钥恢复 |
+| RSK-01 Owner 签名泄露 | 攻击者获得有效 Owner 私钥 | 可签名合法 UserOp，可能排队赎回或按当前规则转账 | 所有规则在链上；赎回必须等待；无即时 Hook 卸载 | T-15,T-22c | 等待期结束后仍可能旁路；不是私钥恢复 |
 | RSK-02 赎回被滥用 | 具备 Owner 权限的攻击者发起 redemption | 保护状态最终变 Redeemed | 固定非零 delay；Pending/Redeemable 仍检查；事件可观察 | T-13,T-14,T-15 | 当前权限模型无法区分“合法 Owner”与 Owner 私钥失陷 |
 | RSK-03 Hook 绕过 | 攻击者寻找未覆盖入口、fallback 或自调用 | 受保护资产转出 | 统一 `_executeWithRisk`；拒绝未知入口和 fallback 资产执行；调用形状准入在账户侧无条件执行（INV-19），旁路后仍只允许 ETH 与 ERC-20 `transfer` | T-01,T-02,T-05,T-11,T-38a–T-38h | 所有当前非 Redeemed 资产入口统一进入 Hook；Redeemed 后按 ADR-020 由账户侧旁路，按 ADR-021 仅旁路策略与 Hook，不旁路调用形状；Fallback 类型 3 明确不支持 |
 | RSK-04 未授权模块卸载 | Owner/Executor/恶意模块触发 uninstall | 风控模块被移除 | Protected Hook 永久拒绝普通 uninstall；无自动卸载 | T-10,T-11,T-12 | 账户内核漏洞或未来升级可能改变语义 |
@@ -22,8 +22,8 @@
 | RSK-12 频次统计异常 | 边界时间、溢出、batch 计数错误或窗口中途调参 | 限频失效或过度拒绝 | 原始单位、显式窄整数检查、固定窗口模型、开窗时固定 `windowEnd`、配置更新不清零计数和 fuzz | T-07,T-08,T-09,T-23,T-28 | 不支持滑动窗口和跨链聚合；窗口相位随首笔交易漂移 |
 | RSK-13 策略/配置层恒拒 | 恶意或错误策略配置（denylist、零额度、未配置资产）使 `_checkPolicies` 总是 revert；PolicyAdmin 丢失使错误配置无法修正 | Active / RedemptionPending / Redeemable 阶段资产无法转出 | 赎回状态机不经过 Hook（`_redemptionAuthorized`），Owner 可在时间锁成熟后完成 `completeRedemption`，此后不再调用策略；配置变更有延迟且可取消 | T-13,T-14,T-19,T-20 | 赎回前确实不可用；Owner 私钥不可用时无第三方解除 |
 | RSK-13b Hook 自身不可用 | 不可升级 Hook 的需求方代码或依赖在每次 `preCheck`/`postCheck` 中 revert（本项目自身缺陷才会导致） | Active 阶段资产无法转出；Redeemed 后仍可转出 | `_executeWithRisk` 先读账户侧 `isRiskBypassed()`，旁路成立时完全不调用 Hook（`AccountExecutionGuard.sol`）；赎回四函数不经过 Hook；Hook 地址一次绑定、不可卸载 | T-13,T-14,T-31 | 未赎回账户在 Hook 恒失败时资产无法转出，且没有第三方恢复主体；触发条件限于本项目代码缺陷或依赖永久失效 |
-| RSK-14 风控配置错误 | PolicyAdmin 设置过低或错误 denylist，或误调限额 | 过度拒绝或错误允许 | Policy update delay、旧策略继续生效、限额变更不清空窗口累计值（避免调参重复发放额度）、`resetWindow` 独立且带事件、事件和 manifest | T-19,T-22,T-28 | 配置人/Owner 仍可犯错；规则不具备价格语义；PolicyAdmin 可显式 `resetWindow` 提前发放额度，属治理信任边界 |
-| RSK-15 依赖组件失效 | EntryPoint/Bundler/Token/RPC 不可用 | 可用性、操作延迟 | 将服务依赖与资产规则分离；允许链上复核 | T-22,部署验收 | 当前工程不提供备用 Bundler/恢复服务 |
+| RSK-14 风控配置错误 | PolicyAdmin 设置过低或错误 denylist，或误调限额 | 过度拒绝或错误允许 | Policy update delay、旧策略继续生效、限额变更不清空窗口累计值（避免调参重复发放额度）、`resetWindow` 独立且带事件、事件和 manifest | T-19,T-22d,T-28 | 配置人/Owner 仍可犯错；规则不具备价格语义；PolicyAdmin 可显式 `resetWindow` 提前发放额度，属治理信任边界 |
+| RSK-15 依赖组件失效 | EntryPoint/Bundler/Token/RPC 不可用 | 可用性、操作延迟 | 将服务依赖与资产规则分离；允许链上复核 | T-22a,T-22b,T-22c,部署验收 | 当前工程不提供备用 Bundler/恢复服务 |
 | RSK-16 未知 selector 伪装 | 攻击者构造 ABI 短数据或相似 selector | 未解析操作绕过计量 | 长度、selector、mode、目标和返回行为全部 fail-closed | T-03,T-04,T-09 | 支持面固定为当前白名单；未知 selector 永久拒绝 |
 | RSK-17 模块回调阻塞 | 恶意 `onInstall/onUninstall` 永久 revert | 模块治理 DoS | Protected Hook 不依赖 uninstall；普通模块回调失败整体回滚 | T-10,T-17 | 普通模块误装仍可能阻塞自身卸载 |
 | RSK-18 postCheck 上下文复核不足 | 调用者构造可接受的 hookData 或未来扩展依赖 contextHash | Hook 后置语义被误用 | `postCheck` 校验 `account == msg.sender`，并从 hookData 中的完整上下文重新计算 `contextHash`；篡改上下文或 hash 均失败 | T-18,T-23 | postCheck 当前无状态写入；完整性证明仅覆盖 Hook 生成并由账户原样传递的上下文 |
@@ -70,5 +70,5 @@ Owner 具有高权限。时间锁提供的是可观察窗口和延迟，而不�
 | 状态 | 含义 | 当前项目实例 |
 | --- | --- | --- |
 | 已验证控制 | 源码路径有明确检查，并有对应动态测试记录 | Hook 受保护卸载、非 Redeemed 旁路、固定窗口计数、赎回后调用形状准入 |
-| 本版本已验证范围 | 非 Fork 173 个测试通过，覆盖 canonical EntryPoint、账户部署、UserOperation、模块、赎回、风控、Hook 故障旁路、赎回后形状准入与多账户路径；Fork 套件在 `test/fork/` 中，已在本机以 Mainnet 区块 26630584 重跑并通过（需注入 RPC） | 外部审计、真实广播和未纳入支持矩阵的 Token/DeFi 语义属于交付范围之外 |
+| 本版本已验证范围 | 非 Fork 175 个测试通过，覆盖 canonical EntryPoint、账户部署、UserOperation、模块、赎回、风控、Hook 故障旁路、赎回后形状准入与多账户路径；Fork 套件在 `test/fork/` 中，已在本机以 Mainnet 区块 26630584 重跑并通过（需注入 RPC） | 外部审计、真实广播和未纳入支持矩阵的 Token/DeFi 语义属于交付范围之外 |
 | 残余风险 | 即使测试通过仍由权限模型或外部依赖保留 | Owner 私钥失陷、EntryPoint/Bundler/Token 可用性、不可升级修复成本 |

@@ -77,7 +77,10 @@ denylist 用例必须写清“拉黑的是哪一个字段”：ERC-20 转账中 
 | T-21a | Token 边界/失败路径 | 已配置该 token 策略，账户有余额 | 调用「无返回」「非 32 字节返回」「返回 `false`」三种 `transfer` | revert `AccountExecutionGuard.CallFailed`（无返回为 `CallFailed(0x)`，返回 `false` 为 `CallFailed(abi.encode(false))`）；目标未被调用；`spentInWindow` 与 `txCount` 仍为 0 | INV-03/13 | P0 | 已验证：`test_RevertWhen_ERC20ReturnsNoData`、`test_RevertWhen_ERC20ReturnsMalformedData`、`test_TokenReturnValueIsStrict`（均含计数归零断言） |
 | T-21b | Token 边界/攻击路径 | 回调型 token（`transfer` 返回 true 并完成扣款） | 调用该 token 的 `transfer`，由 token 在转账内回调账户 `execute` | **转账成功**（不是拒绝）；回调因账户 caller 检查失败；`spentInWindow` 按名义 `amount` 增加、`txCount` 为 1 | INV-04/11 | P1 | 已验证：`test_MaliciousTokenCallbackCannotReenterAccount`，结论为「回调被拒、token 未被拒」 |
 | T-21c | Token 支持矩阵（运行时不可判定） | fee-on-transfer、rebasing、返回 true 但不转移资产的 token | 不设链上断言；核对部署清单与支持矩阵是否显式排除 | 账户无法在运行时识别这些语义；若被配置，按名义 `amount` 记账，**不保证收款人实收等于名义值**；不纳入支持矩阵 | 无（不计入不变量证据） | P2 | 未纳入支持矩阵：无运行时拒绝证据，不得表述为「已验证拒绝」 |
-| T-22 | 依赖故障 | EntryPoint/Bundler/PolicyAdmin 不可用的模拟 | 观察失败和恢复路径 | 只影响可用性，不改变安全状态；Owner 赎回语义可解释 | INV-15 | P1 | 依赖故障边界已记录 |
+| T-22a | 依赖故障（链下） | Bundler 不在仓库内，无前置 | 不适用：Bundler 停服或拒绝打包无法在仓库内模拟 | 不适用——只影响 UserOp 上链时延与打包成功率，不改变账户状态机、策略判定和赎回规则；本仓库不为其提供验收结论 | N/A | P1 | 不适用（链下组件，仓内无执行路径；风险见 `spec/05` RSK-15） |
+| T-22b | 依赖故障（EntryPoint） | 构造/部署时分别传入 `address(0)`、非 canonical 的 EOA 地址、以及已部署合约地址 | 部署账户与 Factory | 三种输入均 revert `InvalidEntryPoint(candidate)`，账户与 Factory 都不创建 | INV-16 | P1 | 已验证（部分）：`test/unit/account/GuardedAccountFactory.t.sol:107` 的 `:108`（`address(0)`）、`:112`（EOA `0xCAFE`）、`:115`–`:120`（已部署合约地址），另有 `test/security/InitializationSecurity.t.sol:17`；**未覆盖分支**：canonical 地址但无代码——测试夹具 `CanonicalEntryPointFixture` 总是先 `vm.etch` 注入代码，故该分支只由 `src/libraries/EntryPointConfig.sol:17` 的 `code.length == 0` 条件在代码层保证，无独立断言；补 1 条用例（对 canonical 地址不注入代码后部署）即可转为完整覆盖 |
+| T-22c | 依赖故障（Hook） | 绑定 Hook 不可用（`MockFailingHook`） | Active 账户发受保护 ETH 转账；Redeemed 账户发标准 ETH 转账 | Active：`preCheck` revert、资产不移动（只影响可用性，不放宽规则）；Redeemed：转账成功，因为旁路后不再触碰 Hook | INV-09、INV-15 | P1 | 已验证：`test/integration/HookFailureRedemption.t.sol:36`（Active 仍需可用 Hook）、`:43`（赎回状态机不依赖 Hook）、`:50`（Redeemed 无 Hook 仍可转出） |
+| T-22d | 依赖故障（PolicyAdmin） | 账户已注册；已排队一项更严格的限额（如 `maxSingleAmount = 0.5 ether`）且 `effectiveAt` 已过，但从不调用 `executeLimitPolicyUpdate` | ① 账户转 1 ether；② `owner` 调用 `executeLimitPolicyUpdate`；③ 执行后再转 1 ether | ① 成功，且 `assetPolicies()` 仍返回旧值——链上没有“PolicyAdmin 停机”这个状态，其等价物就是 pending 永不执行；② revert `OnlyPolicyAdmin` 且配置不变，排除第三方代为生效；③ 显式执行后新值才生效，同一笔金额被 `SingleLimitExceeded` 拒绝 | INV-10 | P1 | 已验证：`test/integration/PolicyUpdateActivation.t.sol::test_QueuedUpdateNotExecutedKeepsOldLimit`（①③）、`::test_NonPolicyAdminCannotExecuteQueuedUpdate`（②） |
 | T-23 | Invariant/Fuzz | 随机金额、时间、状态、操作序列 | 执行任意合法/非法序列 | INV-01–15 始终成立或操作明确失败 | 全部 | P0 | 已验证 |
 | T-24 | 构建/存储 | 固定 toolchain 和依赖 | 生成 bytecode/Manifest，重复构建并运行跨账户 storage isolation | 状态归属、account mapping 隔离、hash、编译参数和版本可复现 | INV-14 | P0 | 已验证 |
 | T-25 | Gas 基线 | 非 Fork 测试的执行 Gas | 当前阶段：CI 每次运行执行 `forge snapshot` 并上传 `gas-snapshot` artifact，只生成不比对；发布前用 artifact 恢复入库基线并改回 `forge snapshot --check` 比对 | 基线文件必须由待比对环境自身生成；Gas 数值不改变安全和权限结论 | N/A | P2 | 当前不设门禁（`.gas-snapshot` 未入库）；发布前恢复比对 |
@@ -110,6 +113,7 @@ denylist 用例必须写清“拉黑的是哪一个字段”：ERC-20 转账中 
 - `WindowCounter`: 首次窗口（`windowEnd == 0` 自动开窗）、边界时间、计数/金额溢出、跨窗口清零且不结转、配置更新不改写窗口状态、`resetWindow` 显式清空。
 - `RedemptionStateMachine`: 合法边、重复调用、Pending/Redeemable/ Redeemed 权限。
 - `PolicyDelay`: queue/execute/cancel/repeated execution/effectiveAt；UserOperation nonce 重放由 EntryPoint 测试单独覆盖。
+- `PolicyUpdateActivation`: 已排队更严格的限额、越过 `effectiveAt` 但不执行时，账户仍按旧限额放行且 `assetPolicies()` 不变（“PolicyAdmin 停机”的链上等价物）；显式执行后同一笔金额被 `SingleLimitExceeded` 拒绝；非 PolicyAdmin 在到期后执行被 `OnlyPolicyAdmin` 拒绝且不改变状态。
 - `ModuleGuard`: Hook type、重复安装、受保护卸载、回调失败。
 
 组件级补充覆盖：
@@ -134,8 +138,8 @@ denylist 用例必须写清“拉黑的是哪一个字段”：ERC-20 转账中 
 | INV-01/06/07 | T-01、T-02、T-05、T-11、T-12、T-31、T-33 | EntryPoint `handleOps`、direct owner、account self-call、Executor selector 覆盖、Hook 恒失败时的旁路边界、合约 Owner 的 ERC-1271 验签 |
 | INV-02/03/12 | T-03、T-04、T-06a–T-06c、T-07–T-09、T-21a、T-35、T-38a–T-38f | 单笔与 batch 的每子调用解析、未知 mode/selector fail-closed、同资产多子调用的金额累加与次数按子调用计数、形状非法在账户侧即被拒绝 |
 | INV-04/05/11 | T-10、T-11、T-17、T-18、T-21b | 初始化/卸载回调重入、Hook 永久拒绝卸载、模块表前后状态 |
-| INV-08/09/15 | T-13–T-15、T-22、T-31、T-36 | 时间推进、事件顺序、Owner key compromised 模型、Hook 故障下赎回后仍可转出、Redeemed 后未配置资产可转出的准入边界 |
-| INV-10 | T-19、T-32、T-37 | PolicyAdmin 与 Account Owner 角色不能互相替代；限额与名单两条延迟队列都不接受二次排队覆盖；注册后空账本阶段转账必须 fail-closed |
+| INV-08/09/15 | T-13–T-15、T-22c、T-31、T-36 | 时间推进、事件顺序、Owner key compromised 模型、Hook 故障下赎回后仍可转出、Redeemed 后未配置资产可转出的准入边界 |
+| INV-10 | T-19、T-22d、T-32、T-37 | PolicyAdmin 与 Account Owner 角色不能互相替代；限额与名单两条延迟队列都不接受二次排队覆盖；排队更新在无人执行时不得自行生效，第三方也不能代为执行；注册后空账本阶段转账必须 fail-closed |
 | INV-13/14 | T-20、T-23、T-24 | 失败回滚、普通 storage、跨账户隔离 |
 | INV-16 | T-27 | canonical v0.7 EntryPoint 绑定：Account/Factory 构造器、部署脚本、Fork fixture 与测试替身统一要求固定地址且链上存在代码 |
 | INV-17 | T-02 | prefund 支付是 `validateUserOp` 内的裸 call，不调用 Hook、不进入三条策略、不写窗口计数 |
@@ -148,7 +152,7 @@ denylist 用例必须写清“拉黑的是哪一个字段”：ERC-20 转账中 
 
 1. 先跑 T-24 与 T-27，确认编译/依赖/Manifest 与 canonical EntryPoint 绑定，再跑单元。
 2. 再跑 T-01–T-12 的正常/负向路径（含 T-02 的 prefund 支付路径，对应 INV-17）。
-3. 再跑 T-13–T-23 状态机、恶意合约和 invariant；T-34（Validator 切换与无 Validator 间隙）、T-35（批量计量口径）与 T-38a–T-38h（形状准入）已由 `test/integration/ValidatorSwitch.t.sol`、`test/integration/BatchMeteringIntegration.t.sol`、`test/unit/account/ShapeAdmission.t.sol` 覆盖，须随本步骤一起执行。
+3. 再跑 T-13–T-23 状态机、恶意合约和 invariant；T-34（Validator 切换与无 Validator 间隙）、T-35（批量计量口径）与 T-38a–T-38h（形状准入）已由 `test/integration/ValidatorSwitch.t.sol`、`test/integration/BatchMeteringIntegration.t.sol`、`test/unit/account/ShapeAdmission.t.sol` 覆盖，T-22d（排队更新未执行时仍按旧值判定、第三方不能代为执行）由 `test/integration/PolicyUpdateActivation.t.sol` 覆盖，须随本步骤一起执行。
 4. 最后执行 T-25/T-26a；T-25 在当前阶段先做“恢复基线”：从 CI 的 `gas-snapshot` artifact 取文件、提交入库、删除 `.gitignore` 中的 `/.gas-snapshot`、把 CI 步骤改回 `--check`，之后只有审查并接受性能变化才更新基线；同时把实际 Gas 和失败记录写回项目资料。T-26b 的 tx hash 与事件属于发布阶段证据，不能在 T-26a 阶段写入。
 5. 签核前核对 §7 映射表：表中每个 INV 都必须有对应用例的实际执行结果。任一 INV 缺用例或缺结果即不得签核，也不能用覆盖率达标代替不变量验证。
 
@@ -160,7 +164,7 @@ denylist 用例必须写清“拉黑的是哪一个字段”：ERC-20 转账中 
 
 ```text
 验证日期：2026-12-23
-源码基线：最后一次触及 src/、test/、script/ 的提交（本次记录时为 2b0a0ff；纯文档提交不改变该值，因此本基线不随文档改动漂移）
+源码基线：最后一次触及 src/、test/、script/ 的提交（纯文档提交不改变该值，因此本基线不随文档改动漂移；见下方推导命令）
 推导命令：git log -1 --format='%h %ad %s' --date=short -- src test script
 工具链：forge 1.7.1（dist build，Commit SHA 4072e48705af9d93e3c0f6e29e93b5e9a40caed8，与 forge --version 实测输出一致）、Solc 0.8.27、evm_version prague（均由 foundry.toml 固定）
 运行环境：Windows 11，PowerShell 7.6.4
@@ -177,7 +181,7 @@ Fork 复核命令：AA_WALLET_FORK_NETWORK=mainnet、MAINNET_FORK_BLOCK=26630584
 - 基线用“最后一次触及 `src/`、`test/`、`script/` 的提交”表达，不写死某个短哈希：文档提交、README 修订不会使测试结论失效，只有代码、测试或脚本提交前进时才要求重跑，重跑前不得用旧结果为新代码作证。工具链版本同样以 `forge --version` 实测为准，记录值与实测不一致即视为基线失效。
 - `forge snapshot` 未建立入库基线：`.gas-snapshot` 当前不入库，CI 只生成并上传 artifact（见 T-25）。Gas snapshot 只作性能回归基线，不改变功能与权限结论。
 - 部署模拟（T-26a）：`forge script script/deploy/DeployAll.s.sol --rpc-url <Sepolia RPC>`（不带 `--broadcast`、环境内不存在 `PRIVATE_KEY`）已执行通过。结果是本地模拟，不产生交易、合约地址或 Manifest，因此不能作为链上发布证据；链上发布验收（T-26b）处于待执行状态，前置条件与产出物见 §5 的 T-26b 行，本版本不广播，因此本节不提供该阶段证据。
-- 准入下沉（ADR-021 / INV-19 / T-38a–T-38h）随 `ff6187d`、`ecea9ab`、`2b0a0ff` 三次提交入库，并在基线提交上按上述非 Fork 命令复核通过：`forge build` 无错误、测试 `0 failed`、`forge fmt --check` 无输出。其后仅有文档提交（`724520c`、`16de41a` 等）改动 `spec/`、`guide/`、`README.md`，不触碰 `src/`、`test/`、`script/`，故基线不变、无需重跑；重新跑一次也只是重复同一份代码的结论。
+- 准入下沉（ADR-021 / INV-19 / T-38a–T-38h）随 `ff6187d`、`ecea9ab`、`2b0a0ff` 三次提交入库，并在基线提交上按上述非 Fork 命令复核通过：`forge build` 无错误、测试 `0 failed`、`forge fmt --check` 无输出。其后 `724520c`、`16de41a` 等仅改动 `spec/`、`guide/`、`README.md`，不触碰 `src/`、`test/`、`script/`，故基线不变；T-22d 用例（`test/integration/PolicyUpdateActivation.t.sol`）改变了基线，已按其后的代码树重跑：`0 failed`、`forge fmt --check` 无输出。
 
 Fork 测试文件在仓库的 `test/fork/` 下，通过 `AA_WALLET_FORK_NETWORK=mainnet` 选择 Mainnet，也支持 Sepolia 配置；测试代码不读取 `PRIVATE_KEY`，只读取 RPC、固定区块、EntryPoint 和可选 ERC-20 配置。
 

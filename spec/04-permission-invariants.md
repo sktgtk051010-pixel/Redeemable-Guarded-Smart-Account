@@ -34,7 +34,7 @@
 | INV-12 | 不支持的 execution mode、delegatecall、staticcall、try-mode、未知 selector fail-closed | Active/Pending/Redeemable | mode 解码和 calldata 长度检查正确 | 只检查高位字节、空 calldata、短 ABI | 负向单元 + fuzz | T-03,T-04 |
 | INV-13 | 目标调用失败时，计数/窗口状态不能留下本次失败交易的持久化增量 | 当前 fail-on-error 执行语义 | EVM revert 回滚语义有效 | `try` batch、外部回调捕获错误后继续 | 恶意目标和状态前后比较 | T-20 |
 | INV-14 | 账户、Hook、PolicyManager、策略和 Validator 状态只能由各自拥有者通过指定接口修改；普通 Solidity storage 按合约边界、共享模块按 account key 隔离 | 所有状态 | 状态归属、权限和账户 mapping 一致 | 错误 account key、跨账户读写、代理误用 | storage isolation 行为测试 + 构建产物检查 | T-24 |
-| INV-15 | Owner 私钥失陷时，攻击者可以按设计发起赎回，但不能在等待期内即时旁路 | Owner key compromised model | 时间锁 delay 非零且完成函数有时间检查 | `initiate` 直接设置 Redeemed、时间戳边界错误 | 攻击者模型测试 | T-15,T-22 |
+| INV-15 | Owner 私钥失陷时，攻击者可以按设计发起赎回，但不能在等待期内即时旁路 | Owner key compromised model | 时间锁 delay 非零且完成函数有时间检查 | `initiate` 直接设置 Redeemed、时间戳边界错误 | 攻击者模型测试 | T-15,T-22c |
 | INV-16 | Account 和 Factory 只能绑定项目锁定的 canonical ERC-4337 v0.7 EntryPoint，且该地址必须存在合约代码 | 构造和部署 | canonical 地址常量、代码存在性和部署配置一致 | 传入零地址、EOA、普通合约或其他 EntryPoint | 构造器负向测试、部署/Fork 配置校验 | T-27 |
 | INV-17 | 网络费用（prefund 与 Gas）支付不进入任何风控计量：不计入金额/次数窗口，也不受 denylist 与额度检查约束；额度充足不等于能支付 Gas | 所有状态，`validateUserOp` 阶段 | EntryPoint v0.7 的 prefund 规则与账户 ETH 余额由外部决定 | 把“窗口还有额度”误当作“可支付 Gas”；用费用路径绕过资产策略 | 代码路径核对 + UserOperation 预付款用例 | T-02 |
 | INV-18 | 账户任一时刻至多有一个有效 Validator：已有 Validator 时安装第二个必须 revert；切换只能“先卸载旧的、再安装新的”，两步不具原子性。无 Validator 期间所有 UserOperation 验证都必须失败，而 Owner 直接调用治理与执行入口必须仍然可用（不得锁死账户） | 模块治理与 `validateUserOp` | Validator 槽位状态与安装表一致；Owner 私钥可用 | 一步替换 Validator；间隙期 UserOperation 被静默放行；间隙期账户无法由 Owner 修复 | 模块生命周期测试 + 间隙态 `validateUserOp` 负向测试 | T-34 |
@@ -71,7 +71,7 @@ PolicyAdmin 同样是一次绑定、不可轮换的治理地址。它不能直�
 | INV-19 | `AccountExecutionGuard._executeWithRisk` 在 `preCheck` 之前无条件调用 `ExecutionDecoder.requireAdmissible`；`_isRiskBypassed()` 只影响 Hook 调用，不影响该步 | `execute`、`executeUserOp`、`executeFromExecutor` | `InvalidTarget`、`UnsupportedCallShape`、`ZeroAmount` | T-38a–T-38h |
 | INV-13 | EVM 原子回滚覆盖 Hook 计数、目标 call 和 `postCheck` | single/batch target revert | 交易 revert，计数保持原值 | T-20 |
 | INV-14 | Account、Hook、PolicyManager、三个策略和 Validator 通过各自普通 Solidity storage 保存状态；共享模块以 account 一级 key 隔离 | 多合约部署 | 跨账户读取/写入不一致 | T-24 |
-| INV-15 | `redemptionDelay > 0`、`block.timestamp >= redeemAfter`、Owner-only complete | redemption state machine | 等待期内无法进入 `Redeemed` | T-15,T-22 |
+| INV-15 | `redemptionDelay > 0`、`block.timestamp >= redeemAfter`、Owner-only complete | redemption state machine | 等待期内无法进入 `Redeemed` | T-15,T-22c |
 | INV-16 | `EntryPointConfig.requireCanonicalV07` 同时约束 canonical 地址和链上代码 | Account/Factory constructor、DeploymentConfig、ForkFixture | `InvalidEntryPoint` 或部署配置错误 | T-27 |
 | INV-17 | `GuardedSmartAccount.validateUserOp` 在进入 `_executeWithRisk` 之前向 EntryPoint 支付 `missingAccountFunds`，该 `call` 不调用 Hook、不经过策略 | `validateUserOp` → EntryPoint | `PrefundPaymentFailed`；余额不足时 EntryPoint 侧验证失败 | T-02 |
 | INV-18 | `ModuleLifecycleGuard._validateInstall` 在 `_currentValidator() != 0` 时 revert `ModuleAlreadyInstalled(1, 当前地址)`；`uninstallModule` 在移除当前 Validator 后置 `_validator = address(0)`；`validateUserOp` 在 `_validator == address(0)` 时 revert `InvalidUserOperation()`；治理入口走 `onlyOwnerOrSelf`，不依赖 Validator | `installModule`、`uninstallModule`、`validateUserOp` | `ModuleAlreadyInstalled`、`InvalidUserOperation` | T-34 |
@@ -84,6 +84,6 @@ P0：INV-01、04、05、08、09、12、16；P1：INV-02、03、06、07、10、13
 
 ## 6. 当前验证状态与解释边界
 
-当前仓库已完成 `forge build` 和 `forge fmt --check`；非 Fork 回归为 173 passed、0 failed、0 skipped（41 个 suite）。Fork 套件已在本机以 Mainnet 区块 26630584 重跑并通过（需注入 RPC）。测试覆盖本项目定义的 INV-01–INV-19 核心路径；结论适用于本项目枚举的账户、入口和资产语义。
+当前仓库已完成 `forge build` 和 `forge fmt --check`；非 Fork 回归为 175 passed、0 failed、0 skipped（42 个 suite）。Fork 套件已在本机以 Mainnet 区块 26630584 重跑并通过（需注入 RPC）。测试覆盖本项目定义的 INV-01–INV-19 核心路径；结论适用于本项目枚举的账户、入口和资产语义。
 
 这些不变量只覆盖本项目枚举的账户、入口和资产语义，不覆盖任意 ERC-20、任意模块、任意代理、链下服务或 Owner 私钥安全；这些内容属于产品信任边界。

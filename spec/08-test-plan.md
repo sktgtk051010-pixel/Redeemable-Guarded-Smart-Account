@@ -77,7 +77,8 @@ Date:
 | T-23 | Invariant/Fuzz | 随机金额、时间、状态、操作序列 | 执行任意合法/非法序列 | INV-01–15 始终成立或操作明确失败 | 全部 | P0 | 已验证 |
 | T-24 | 构建/存储 | 固定 toolchain 和依赖 | 生成 bytecode/Manifest，重复构建并运行跨账户 storage isolation | 状态归属、account mapping 隔离、hash、编译参数和版本可复现 | INV-14 | P0 | 已验证 |
 | T-25 | Gas 基线 | 非 Fork 测试的执行 Gas | 当前阶段：CI 每次运行执行 `forge snapshot` 并上传 `gas-snapshot` artifact，只生成不比对；发布前用 artifact 恢复入库基线并改回 `forge snapshot --check` 比对 | 基线文件必须由待比对环境自身生成；Gas 数值不改变安全和权限结论 | N/A | P2 | 当前不设门禁（`.gas-snapshot` 未入库）；发布前恢复比对 |
-| T-26 | 测试网 | Manifest、部署脚本和网络配置 | DeployAll dry-run、配置校验和验收记录 | chain id、EntryPoint、模块绑定和策略绑定符合交付配置 | A-05 | P1 | Sepolia dry-run 已验证；真实广播属于网络运维步骤 |
+| T-26a | 测试网/模拟验收 | Manifest、部署脚本和 Sepolia 网络配置 | 运行 `DeployAll` 且不设置 `PRIVATE_KEY`（脚本不进入广播上下文），核对 chain id、EntryPoint、模块绑定、策略绑定和账户初始化 | 不产生链上交易与合约地址；`_validateDeployment` 全部通过；输出的地址集合与交付配置一致 | A-05 | P1 | 已验证：Sepolia dry-run，chain id `11155111`；证据为执行命令、地址输出、校验日志、链上交易数 0 |
+| T-26b | 测试网/链上发布验收 | 经批准用于广播的部署账户与目标网络 | 设置 `PRIVATE_KEY` 后广播部署；用 `VerifyDeployment` 与区块浏览器核对地址和交易；抓取 `AccountInitialized`/`ModuleInstalled`/`PolicyAccountRegistered` 事件；外部复核 | 有 chain id、合约地址、tx hash、事件原文与复核记录；Manifest 中 `TBD` 全部被真实值替换 | A-05 | P1 | 未执行：本版本不广播；交付时由网络运维阶段补齐，不得用 T-26a 结果替代 |
 | T-27 | 构造器/部署配置 | 零地址、EOA、普通合约、canonical EntryPoint | 部署 Account、Factory，并运行部署/Fork 配置校验 | 只有 canonical v0.7 地址且存在链上代码时成功 | INV-16 | P0 | 本地和 Mainnet Fork 均已验证 |
 | T-28 | 配置/窗口状态 | 窗口内已用 90、上限 100 | 调高上限到 150 并把窗长改成 1 小时；调低上限到 50；显式 `resetWindow` | 可用额度 = 新上限 − 已用值（60，而非 150）；窗长变更不移动当前窗口终点；已用值超新上限时 fail-closed；`resetWindow` 清零计数并发出 `WindowReset` | INV-03/10 | P0 | 已验证 |
 | T-29 | 配置段隔离 | 已配置金额上限 5、窗口上限 10、次数 4 | 只走 `queueAmountPolicyUpdate` 改金额；只走 `queueFrequencyPolicyUpdate` 改次数；两条专用入口均不传 `enabled` | 未声明段完全不变（金额改动后次数仍为 4、频率窗长不变，反之亦然）；专用入口执行后两条策略 `enabled` 保持原值；只有 `queueLimitPolicyUpdate` 能改写 `enabled` | INV-10 | P0 | 已验证 |
@@ -122,7 +123,7 @@ Date:
 1. 先跑 T-24，确认编译/依赖/Manifest，再跑单元。
 2. 再跑 T-01–T-12 的正常/负向路径。
 3. 再跑 T-13–T-23 状态机、恶意合约和 invariant。
-4. 最后执行 T-25/T-26；T-25 在当前阶段先做“恢复基线”：从 CI 的 `gas-snapshot` artifact 取文件、提交入库、删除 `.gitignore` 中的 `/.gas-snapshot`、把 CI 步骤改回 `--check`，之后只有审查并接受性能变化才更新基线；同时把实际 Gas、测试网 tx hash 和失败记录写回项目资料。
+4. 最后执行 T-25/T-26a；T-25 在当前阶段先做“恢复基线”：从 CI 的 `gas-snapshot` artifact 取文件、提交入库、删除 `.gitignore` 中的 `/.gas-snapshot`、把 CI 步骤改回 `--check`，之后只有审查并接受性能变化才更新基线；同时把实际 Gas 和失败记录写回项目资料。T-26b 的 tx hash 与事件属于发布阶段证据，不能在 T-26a 阶段写入。
 
 ## 9. 最近一次实际验证记录
 
@@ -137,10 +138,13 @@ Date:
 | `forge coverage --report summary --no-match-path 'test/fork/**'` | 152 passed、0 failed、0 skipped；全仓库汇总为 73.31% lines、71.11% statements、55.94% branches、83.21% functions；源码过滤后的 `src/` 加权总计为 98.29% lines、95.58% statements、78.40% branches、100% functions |
 | `forge snapshot --check --no-match-path 'test/fork/**'` | 基线入库阶段通过；当前阶段 `.gas-snapshot` 未入库，CI 改为生成并上传 artifact，见 T-25。Gas snapshot 只作为性能回归基线，不改变功能和权限结论 |
 | Mainnet Fork，区块 `26630584` | 11 passed、0 failed、0 skipped；覆盖真实 EntryPoint、ERC-20、UserOperation、账户部署、赎回和风控路径；多账户与模块生命周期的重复 Fork 用例已移除 |
-| Sepolia `DeployAll` dry-run | 通过，chain id `11155111`，未使用 `--broadcast`，未产生真实链上部署 |
+| Sepolia `DeployAll` dry-run（T-26a） | 通过，chain id `11155111`；未设置 `PRIVATE_KEY`，脚本未进入广播上下文；链上交易数 0，未产生合约地址 |
+| 链上发布验收（T-26b） | 未执行：本版本不广播；交付时需补 chain id、合约地址、tx hash、事件日志、复核记录与 Manifest 终版 |
 
 Fork 测试通过 `AA_WALLET_FORK_NETWORK=mainnet` 选择 Mainnet，也支持 Sepolia 配置。测试代码不读取 `PRIVATE_KEY`，只读取 RPC、固定区块、EntryPoint 和可选 ERC-20 配置。本版本 Mainnet Fork 已获得真实 EntryPoint、真实 ERC-20 和固定区块状态的回归证据；CI 需要保持相同的 RPC 注入方式和测试门禁。
 
 ## 10. 禁止的测试表述
 
 不得把“计划测试”“本地部署成功”“依赖有审计”写成“本项目安全通过”。不得以覆盖率、gas 或单个成功交易替代不变量验证。任何未支持资产或入口必须在测试报告中标出“拒绝/不支持”，而不是默认为已覆盖。“拒绝”与“不支持”不得互换使用：写“拒绝”必须附 revert 断言和用例名；写“不支持”必须给出配置约束来源（部署清单或支持矩阵），且不得计入通过用例数。预期结果栏不得使用“A 或 B”式复合条件，因为任一可接受结果都满足它，该用例将永远无法失败。
+
+不得用 T-26a 的 dry-run 结果宣称链上已发布。“部署配置已验证”与“已在链上发布”必须分开表述：前者不得引用 tx hash、事件或区块高度作为证据，后者不得以 dry-run 输出作为证据。

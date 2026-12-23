@@ -297,7 +297,7 @@ $env:PRIVATE_KEY="..."
 forge script script/deploy/DeployAll.s.sol:DeployAll --rpc-url sepolia -vvvv
 ```
 
-部署脚本默认只做 dry-run；确认参数后再显式追加 `--broadcast`。Fork 测试只读取 RPC 与 fork 配置，不读取 `PRIVATE_KEY`。
+是否广播由 `PRIVATE_KEY` 决定，不是由 `--broadcast` 决定：设置 `PRIVATE_KEY` 时脚本自行进入广播上下文并写出 Manifest；不设置时脚本在 `_writeManifestIfBroadcast` 处直接返回，属于模拟部署，不产生地址、交易或 Manifest 文件。Fork 测试只读取 RPC 与 fork 配置，不读取 `PRIVATE_KEY`。
 
 #### Sepolia 部署记录
 

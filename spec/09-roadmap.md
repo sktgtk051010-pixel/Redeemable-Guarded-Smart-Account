@@ -113,13 +113,13 @@
 - 准备 README、架构图、权限矩阵、状态机和测试结果摘要。
 - 整理 gas、fuzz、invariant、失败路径和未覆盖范围。
 
-阶段门槛：T-26 有链、地址、tx hash、事件和复核记录；运行记录不把测试网结果写成生产保证。
+阶段门槛：T-26b 证据齐全——chain id、合约地址、tx hash、区块浏览器链接、`AccountInitialized`/`ModuleInstalled`/`PolicyAccountRegistered` 事件、复核人与日期、Manifest 终版无 `TBD`；T-26a 只证明部署配置正确，不能替代链上发布验收。运行记录不把测试网结果写成生产保证。
 
 技术依赖：已锁定的构建产物、测试网 RPC、部署账户、EntryPoint v0.7、日志工具和 Release Manifest。
 
 预期交付：测试网部署地址、交易 hash、事件记录、可复现端到端操作流程、版本文档和发布清单。
 
-验收标准：T-26 有链、地址、tx hash、事件和复核记录；版本构建可从 commit 和依赖锁定信息重建。
+验收标准：T-26b 有链、地址、tx hash、事件和复核记录（T-26a 的 dry-run 输出不计入此项）；版本构建可从 commit 和依赖锁定信息重建。
 
 主要风险：测试网与目标生产链配置差异、部署参数错误、私钥管理不当、文档与实际 ABI/地址不同步。
 

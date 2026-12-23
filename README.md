@@ -182,7 +182,7 @@ forge test --no-match-path 'test/fork/**'
 forge test --match-path 'test/fork/*.t.sol'
 ```
 
-最近一次本地回归记录为 2026-12-23，源码基线 commit `c484276`、工具链 forge 1.7.1、Solc 0.8.27：`forge fmt --check`、`forge build` 与非 Fork 回归均通过；非 Fork 为 160 passed、0 failed、0 skipped（39 个 suite；其中 2 个用例为本轮评审新增，见 `spec/08` §9.1.1）。`test/fork/` 下的 Fork 套件需要注入 RPC，最近一次本地回归未执行，当次历史结果未留存 commit 与 Forge 版本，详见 `spec/08` §9.2。覆盖率必须按下方“主源码口径”读取，不能把脚本、测试夹具和 Mock 纳入主源码指标。
+最近一次本地回归记录为 2026-12-23，源码基线 commit `02d06a9`、工具链 forge 1.7.1、Solc 0.8.27：`forge fmt --check`、`forge build` 与非 Fork 回归均通过；非 Fork 为 162 passed、0 failed、0 skipped（40 个 suite）。具体数字以复核命令输出为准，`spec/08` §9.1 只记录基线与命令、不再复述用例数。`test/fork/` 下的 Fork 套件已在本机以 Mainnet 区块 26630584 重跑并通过（需注入 RPC），该结果已并入 `spec/08` §9.1 基线。覆盖率必须按下方“主源码口径”读取，不能把脚本、测试夹具和 Mock 纳入主源码指标。
 
 ## 当前边界
 
@@ -243,7 +243,7 @@ $ forge coverage --report summary --no-match-path 'test/fork/**' --no-match-cove
 - `--no-match-path 'test/fork/**'`：不运行需要外部 RPC 的 Fork 测试。
 - `--no-match-coverage '^(script/|test/)'`：只隐藏覆盖率报告中的脚本和测试文件，保留测试对它们依赖的执行过程。
 
-项目发布时使用 `src/` 主源码覆盖率作为正式指标，并保留完整仓库汇总作为附录诊断信息。不能平均各合约的百分比；应按 Foundry 输出的“已覆盖数量/总数量”加权计算。最近一次非 Fork 运行的 `src/` 主源码口径为：Lines `692/702 = 98.58%`、Statements `759/792 = 95.83%`、Branches `169/213 = 79.34%`、Functions `154/154 = 100.00%`。这些数字描述代码执行情况，不等于安全审计或不变量覆盖证明。
+项目发布时使用 `src/` 主源码覆盖率作为正式指标，并保留完整仓库汇总作为附录诊断信息。不能平均各合约的百分比；应按 Foundry 输出的“已覆盖数量/总数量”加权计算。最近一次非 Fork 运行的 `src/` 主源码口径为：Lines `692/702 = 98.58%`、Statements `795/828 = 96.01%`、Branches `169/213 = 79.34%`、Functions `154/154 = 100.00%`。这些数字描述代码执行情况，不等于安全审计或不变量覆盖证明。
 
 ### Fork 测试
 
@@ -301,7 +301,7 @@ forge script script/deploy/DeployAll.s.sol:DeployAll --rpc-url sepolia -vvvv
 
 #### Sepolia 部署记录
 
-项目当前只记录测试网部署；部署完成后将下表中的 `TBD` 替换为实际地址、交易哈希和区块号。`ModuleLifecycleGuard`、`RedemptionManager` 和 `RedemptionTimelock` 是账户继承的内部组件，不是单独部署的合约，不应填写独立地址。
+项目当前只记录测试网部署；部署完成后将下表中的 `TBD` 替换为实际地址、交易哈希和区块号。`ModuleLifecycleGuard`、`RedemptionManager` 和 `RedemptionTimelock` 是账户继承的内部组件，不是单独部署的合约，不应填写独立地址。表中的 `TBD` 表示该值要到发布阶段才产生，属 `spec/07` §9.1 的“待补”状态，不是遗漏；含 `TBD` 的表格不得称为可复现发布记录。
 
 | 合约或角色 | 地址 | 部署交易哈希 | 区块号 | 备注 |
 | --- | --- | --- | --- | --- |
@@ -348,7 +348,7 @@ forge script script/deploy/DeployAll.s.sol:DeployAll --rpc-url sepolia -vvvv
 | `src/redemption/RedemptionManager.sol` | 100.00% (42/42) | 94.44% (34/36) | 87.50% (14/16) | 100.00% (11/11) |
 | `src/redemption/RedemptionTimelock.sol` | 100.00% (7/7) | 100.00% (9/9) | 100.00% (2/2) | 100.00% (2/2) |
 | `src/validators/OwnerValidator.sol` | 100.00% (41/41) | 100.00% (52/52) | 100.00% (13/13) | 100.00% (9/9) |
-| **`src/` 主源码合计（按覆盖数量加权）** | **98.58% (692/702)** | **95.83% (759/792)** | **79.34% (169/213)** | **100.00% (154/154)** |
+| **`src/` 主源码合计（按覆盖数量加权）** | **98.58% (692/702)** | **96.01% (795/828)** | **79.34% (169/213)** | **100.00% (154/154)** |
 
 上表的逐合约数据来自 `forge coverage` 的 `src/` 行；最下面的 `src/` 合计不是各行百分比的平均值，而是将所有主源码合约的“已覆盖数量”和“总数量”分别相加后计算。完整 `forge coverage` 汇总还会把 `script/`、`test/fixtures/`、`test/handlers/` 和 `test/mocks/` 纳入报告分母，这些文件不是发布的主合约，且很多脚本不会在普通测试中执行，因此会拉低全仓库数字。正式发布记录应同时保留完整原始输出，但以本表的 `src/` 主源码口径作为主合约覆盖率指标。
 

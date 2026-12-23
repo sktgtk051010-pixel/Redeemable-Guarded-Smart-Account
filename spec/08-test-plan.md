@@ -82,7 +82,7 @@ denylist 用例必须写清“拉黑的是哪一个字段”：ERC-20 转账中 
 | T-24 | 构建/存储 | 固定 toolchain 和依赖 | 生成 bytecode/Manifest，重复构建并运行跨账户 storage isolation | 状态归属、account mapping 隔离、hash、编译参数和版本可复现 | INV-14 | P0 | 已验证 |
 | T-25 | Gas 基线 | 非 Fork 测试的执行 Gas | 当前阶段：CI 每次运行执行 `forge snapshot` 并上传 `gas-snapshot` artifact，只生成不比对；发布前用 artifact 恢复入库基线并改回 `forge snapshot --check` 比对 | 基线文件必须由待比对环境自身生成；Gas 数值不改变安全和权限结论 | N/A | P2 | 当前不设门禁（`.gas-snapshot` 未入库）；发布前恢复比对 |
 | T-26a | 测试网/模拟验收 | Manifest、部署脚本和 Sepolia 网络配置 | 运行 `DeployAll` 且不设置 `PRIVATE_KEY`（脚本不进入广播上下文），核对 chain id、EntryPoint、模块绑定、策略绑定和账户初始化 | 不产生链上交易与合约地址；`_validateDeployment` 全部通过；输出的地址集合与交付配置一致 | A-05 | P1 | 已验证：Sepolia dry-run，chain id `11155111`；证据为执行命令、地址输出、校验日志、链上交易数 0 |
-| T-26b | 测试网/链上发布验收 | 经批准用于广播的部署账户与目标网络 | 设置 `PRIVATE_KEY` 后广播部署；用 `VerifyDeployment` 与区块浏览器核对地址和交易；抓取 `AccountInitialized`/`ModuleInstalled`/`PolicyAccountRegistered` 事件；外部复核 | 有 chain id、合约地址、tx hash、事件原文与复核记录；Manifest 中 `TBD` 全部被真实值替换（`not-applicable` 仅限 `spec/07` §9.2 列出的三个字段） | A-05 | P1 | 未执行：本版本不广播；交付时由网络运维阶段补齐，不得用 T-26a 结果替代 |
+| T-26b | 测试网/链上发布验收 | 经批准用于广播的部署账户与目标网络 | 设置 `PRIVATE_KEY` 后广播部署；用 `VerifyDeployment` 与区块浏览器核对地址和交易；抓取 `AccountInitialized`/`ModuleInstalled`/`PolicyAccountRegistered` 事件；外部复核 | 有 chain id、合约地址、tx hash、事件原文与复核记录；Manifest 中 `TBD` 全部被真实值替换（`not-applicable` 仅限 `spec/07` §9.2 列出的三个字段） | A-05 | P1 | 待执行（交付前发布阶段）：前置条件为安全评审问题清零、Sepolia 部署账户具备测试 ETH、`owner` 与 `policyAdmin` 地址确定（允许单 EOA；这两个地址在账户部署后不可更换，若计划用多签须在部署前建好并由其地址担任）。产出物为 `deployments/sepolia.json`、各合约地址、tx hash、区块浏览器链接、三个初始化事件原文与复核记录；执行后用 `VerifyDeployment`/`VerifyModules`/`VerifyPermissions` 逐个复核。不得用 T-26a 模拟结果替代。 |
 | T-27 | 构造器/部署配置 | 零地址、EOA、普通合约、canonical EntryPoint | 部署 Account、Factory，并运行部署/Fork 配置校验 | 只有 canonical v0.7 地址且存在链上代码时成功 | INV-16 | P0 | 本地和 Mainnet Fork 均已验证 |
 | T-28 | 配置/窗口状态 | 窗口内已用 90、上限 100 | 调高上限到 150 并把窗长改成 1 小时；调低上限到 50；显式 `resetWindow` | 可用额度 = 新上限 − 已用值（60，而非 150）；窗长变更不移动当前窗口终点；已用值超新上限时 fail-closed；`resetWindow` 清零计数并发出 `WindowReset` | INV-03/10 | P0 | 已验证 |
 | T-29 | 配置段隔离 | 已配置金额上限 5、窗口上限 10、次数 4 | 只走 `queueAmountPolicyUpdate` 改金额；只走 `queueFrequencyPolicyUpdate` 改次数；两条专用入口均不传 `enabled` | 未声明段完全不变（金额改动后次数仍为 4、频率窗长不变，反之亦然）；专用入口执行后两条策略 `enabled` 保持原值；只有 `queueLimitPolicyUpdate` 能改写 `enabled` | INV-10 | P0 | 已验证 |
@@ -144,54 +144,35 @@ denylist 用例必须写清“拉黑的是哪一个字段”：ERC-20 转账中 
 
 ## 9. 最近一次实际验证记录
 
-### 9.1 当前可复核记录
+本节日期按本机本地日期（UTC+8）记录。本节只记录“证据在哪、如何重放”，不记录用例数与覆盖率数字——这类数字随每次提交变化，写在文档里必然过期，一律以复核命令的实时输出或 CI artifact 为准。
 
-以下结果可按下述基线完整重跑，四要素齐全：
+### 9.1 可复核基线
 
 ```text
-验证日期：2026-12-23（Asia/Shanghai）
-源码基线：commit c484276（复核：git checkout c484276）
+验证日期：2026-12-23
+源码基线：commit 02d06a9（复核：git checkout 02d06a9）
 工具链：forge 1.7.1（dist build，Commit SHA 4072e48705af9d93e3c0f6e29e93b5e9a40caed8）、Solc 0.8.27（foundry.toml 固定）
 运行环境：Windows 11，PowerShell 7.6.4
-复核命令：git checkout c484276 && forge build && forge test --no-match-path 'test/fork/**' && forge fmt --check
+非 Fork 复核命令：git checkout 02d06a9 && forge build && forge test --no-match-path 'test/fork/**' && forge fmt --check
+Fork 复核命令：AA_WALLET_FORK_NETWORK=mainnet、MAINNET_FORK_BLOCK=26630584、MAINNET_RPC_URL=<主网 RPC>
+                forge test --match-path 'test/fork/*.t.sol'
 ```
 
-| 命令/范围 | 实际结果 |
-| --- | --- |
-| `forge fmt --check` | 通过（无输出） |
-| `forge build` | 通过，Solidity `0.8.27`；仅有本机 Foundry signature cache 写入权限警告，无编译错误 |
-| `forge test --no-match-path 'test/fork/**'` | 158 passed、0 failed、0 skipped（39 个 suite）；包含 Handler 无静默 catch、赎回状态模型、三类 Batch 子调用回滚、Hook contextHash 篡改、Hook 自身恒失败下的赎回旁路、合约 Owner 的 ERC-1271 验签（含 revert 降级）、恶意 Token 回调和 UserOperation 执行失败测试；Invariant 输出的预期无效操作 revert 保留在 Foundry 统计中 |
-| `forge coverage --report summary --no-match-path 'test/fork/**'` | 158 passed、0 failed、0 skipped；全仓库汇总为 73.70% lines、71.40% statements、57.10% branches、83.58% functions；源码过滤后的 `src/` 加权总计为 98.58% lines、95.83% statements、79.34% branches、100% functions |
-| `forge snapshot --no-match-path 'test/fork/**'` | 未建立入库基线：`.gas-snapshot` 当前不入库，CI 只生成并上传 artifact，见 T-25。Gas snapshot 只作性能回归基线，不改变功能与权限结论 |
+判定与维护规则：
 
-上表每个数字都对应 `c484276` 这一次运行；没有运行过的行不出现在 9.1。
+- 非 Fork 三项已按上述命令执行并通过：`forge build` 无编译错误（仅有本机 Foundry signature cache 写入权限警告）、`forge test --no-match-path 'test/fork/**'` 报 `0 failed`、`forge fmt --check` 无输出。
+- Fork 套件已按上述命令在 Mainnet 区块 `26630584` 上执行并通过，`0 failed`。该结果只对这一个区块成立：改区块、换网络或换 RPC 都必须重跑，并按新的值更新本节。
+- 通过判据只看命令输出：build 无 error、测试 `0 failed`、fmt 无输出；任一不满足即视为该基线失效，不得只引用日期。
+- 本记录只对上面这个 commit 成立。HEAD 前进后必须重跑并把“源码基线”改为新 commit；重跑之前不得引用本节结论，也不得用旧结果为新版本作证。
+- `forge snapshot` 未建立入库基线：`.gas-snapshot` 当前不入库，CI 只生成并上传 artifact（见 T-25）。Gas snapshot 只作性能回归基线，不改变功能与权限结论。
+- 部署模拟（T-26a）：`forge script script/deploy/DeployAll.s.sol --rpc-url <Sepolia RPC>`（不带 `--broadcast`、环境内不存在 `PRIVATE_KEY`）已执行通过。结果是本地模拟，不产生交易、合约地址或 Manifest，因此不能作为链上发布证据；链上发布验收（T-26b）处于待执行状态，前置条件与产出物见 §5 的 T-26b 行，本版本不广播，因此本节不提供该阶段证据。
 
-### 9.1.1 本轮评审追加的验证（工作区，未提交）
-
-在 `c484276` 之上新增 2 个用例后重跑，结果如下。这些数字不属于 9.1 的基线：提交后应把基线 commit 更新为本次提交并重跑，才能按 9.1 的四要素复核。
-
-| 命令/范围 | 实际结果 |
-| --- | --- |
-| `forge test --no-match-path 'test/fork/**'` | 160 passed、0 failed、0 skipped（39 个 suite）；新增用例为 `PolicyEngineIntegration.t.sol::test_DenylistedTokenAddressBlocksERC20TransferAsBlacklistedTarget`（T-06b）与 `RedemptionGovernanceIntegration.t.sol::test_UnconfiguredAssetIsRejectedWhileActiveAndAllowedAfterRedemption`（T-36） |
-| `forge coverage --report summary --no-match-path 'test/fork/**'` | 160 passed、0 failed、0 skipped；`src/` 加权总计仍为 98.58% lines、95.83% statements、79.34% branches、100% functions（新用例只走既有分支，覆盖率未变）；本次全仓库汇总为 71.44% lines、68.59% statements、54.49% branches、82.84% functions，与 9.1 记录的 73.70%/71.40%/57.10%/83.58% 不一致，差异来自两次运行的包含范围不同，复核时以同一条命令的输出为准 |
-
-注意：本轮同时修正了 `spec/08` §5 中重复的两个 `T-35` 编号——批量计量口径保留 `T-35`，开户初值改为 `T-37`，旁路边界为 `T-36`。
-
-### 9.2 历史记录（当次未留存基线，不可复核）
-
-以下结果来自更早的运行，**当次未留存 Git commit、未留存 Forge 版本、未留存完整命令日志**，因此无法按同一条件复核，也不能用当前版本代填：
-
-| 日期 | 命令/范围 | 当次结论 | 留存情况 |
-| --- | --- | --- | --- |
-| 2026-12-18 | `forge test --match-path 'test/fork/*.t.sol'` | 11 passed、0 failed、0 skipped；Mainnet Fork，区块 `26630584` | commit、Forge 版本、日志均未留存；需注入 RPC 才能重跑，本地默认不执行 |
-| 2026-12-18 | Mainnet Fork 集成路径 | 覆盖真实 EntryPoint、ERC-20、UserOperation、账户部署、赎回和风控路径 | 同上；多账户与模块生命周期的重复 Fork 用例已移除 |
-| 2026-12-18 | Sepolia `DeployAll` dry-run（T-26a） | 通过，chain id `11155111`；未设置 `PRIVATE_KEY`，未进入广播上下文，未产生合约地址 | 同上 |
-| 未执行 | 链上发布验收（T-26b） | 本版本不广播 | 交付时需补 chain id、合约地址、tx hash、事件日志、复核记录与 Manifest 终版 |
-
-Fork 测试文件仍在仓库的 `test/fork/` 下，通过 `AA_WALLET_FORK_NETWORK=mainnet` 选择 Mainnet，也支持 Sepolia 配置；测试代码不读取 `PRIVATE_KEY`，只读取 RPC、固定区块、EntryPoint 和可选 ERC-20 配置。重跑 Fork 套件会写入 9.1 并补齐基线信息，在此之前它只是历史证据。
+Fork 测试文件在仓库的 `test/fork/` 下，通过 `AA_WALLET_FORK_NETWORK=mainnet` 选择 Mainnet，也支持 Sepolia 配置；测试代码不读取 `PRIVATE_KEY`，只读取 RPC、固定区块、EntryPoint 和可选 ERC-20 配置。
 
 ## 10. 禁止的测试表述
 
 不得把“计划测试”“本地部署成功”“依赖有审计”写成“本项目安全通过”。不得以覆盖率、gas 或单个成功交易替代不变量验证。任何未支持资产或入口必须在测试报告中标出“拒绝/不支持”，而不是默认为已覆盖。“拒绝”与“不支持”不得互换使用：写“拒绝”必须附 revert 断言和用例名；写“不支持”必须给出配置约束来源（部署清单或支持矩阵），且不得计入通过用例数。预期结果栏不得使用“A 或 B”式复合条件，因为任一可接受结果都满足它，该用例将永远无法失败。
 
 不得用 T-26a 的 dry-run 结果宣称链上已发布。“部署配置已验证”与“已在链上发布”必须分开表述：前者不得引用 tx hash、事件或区块高度作为证据，后者不得以 dry-run 输出作为证据。
+
+用例结果栏只允许三种取值：`已验证`、`待执行（前置条件…；产出物…）`、`不适用（理由）`。“未执行”不作为结果栏取值——未完成项必须展开为“待执行 + 缺什么 + 做完会留下什么”，只写裸状态按表述缺失处理。

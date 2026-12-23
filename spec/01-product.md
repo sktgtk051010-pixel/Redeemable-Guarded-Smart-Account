@@ -16,7 +16,7 @@
 
 **当前架构约束**：不可升级账户内核；单一强制 RiskControlHook 编排三个独立策略；只支持可解析的 ETH/有限 ERC-20 转账；拒绝 delegatecall、未知 selector 和复杂 token 语义；Executor 只有经账户治理安装后可用；只有 `Redeemed` 可逻辑旁路。
 
-**验证状态**：当前 `src/` 已有核心合约并通过 `forge build`；非 Fork 回归为 160 passed、0 failed、0 skipped（39 个 suite），`forge fmt --check` 通过。Fork 套件在 `test/fork/` 中，需注入 RPC，最近一次本地回归未执行。源码过滤后的覆盖率为 98.58% lines、95.83% statements、79.34% branches、100% functions。真实广播和外部审计属于项目代码交付范围之外，命令与结果记录见 [`./08-test-plan.md`](./08-test-plan.md)。
+**验证状态**：当前 `src/` 已有核心合约并通过 `forge build`；非 Fork 回归为 162 passed、0 failed、0 skipped（40 个 suite），`forge fmt --check` 通过。Fork 套件在 `test/fork/` 中，已在本机以 Mainnet 区块 26630584 重跑并通过（需注入 RPC）。源码过滤后的覆盖率为 98.58% lines、96.01% statements、79.34% branches、100% functions。真实广播和外部审计属于项目代码交付范围之外，命令与结果记录见 [`./08-test-plan.md`](./08-test-plan.md)。
 
 **阅读顺序**：先读本文，再读 [`./02-system-architecture.md`](./02-system-architecture.md)、[`./03-module-spec.md`](./03-module-spec.md)、[`./04-permission-invariants.md`](./04-permission-invariants.md)、[`./05-risk-security-spec.md`](./05-risk-security-spec.md)、[`./06-tradeoff-decision.md`](./06-tradeoff-decision.md)、[`./07-storage-version-spec.md`](./07-storage-version-spec.md)、[`./08-test-plan.md`](./08-test-plan.md) 和 [`./09-roadmap.md`](./09-roadmap.md)。
 
@@ -102,7 +102,7 @@
 
 - `forge build` 已使用 Solidity 0.8.27 成功完成。
 - `forge fmt --check` 通过。
-- `forge test` 的非 Fork 范围已覆盖单元、集成、e2e、fuzz、invariant 和安全测试，共 158 个用例通过；Fork 套件需注入 RPC，最近一次本地回归未执行，历史结果见 [`./08-test-plan.md`](./08-test-plan.md)。
+- `forge test` 的非 Fork 范围已覆盖单元、集成、e2e、fuzz、invariant 和安全测试，共 162 个用例通过；Fork 套件已在本机以 Mainnet 区块 26630584 重跑并通过（需注入 RPC），历史结果见 [`./08-test-plan.md`](./08-test-plan.md)。
 - 当前源码没有 Upgrade 合约；账户、Hook、PolicyManager、策略、Validator 和 Factory 均为不可升级部署。赎回与模块治理是 Account 内部继承的真实组件，不是独立部署的资产控制主体。
 
 ## 8. 安全假设

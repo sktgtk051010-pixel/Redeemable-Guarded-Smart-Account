@@ -68,5 +68,5 @@ Owner 具有高权限。时间锁提供的是可观察窗口和延迟，而不�
 | 状态 | 含义 | 当前项目实例 |
 | --- | --- | --- |
 | 已验证控制 | 源码路径有明确检查，并有对应动态测试记录 | Hook 受保护卸载、非 Redeemed 旁路、固定窗口计数 |
-| 本版本已验证范围 | 非 Fork 158 个测试通过，覆盖 canonical EntryPoint、账户部署、UserOperation、模块、赎回、风控、Hook 故障旁路和多账户路径；Fork 套件在 `test/fork/` 中，需注入 RPC，最近一次本地回归未执行 | 外部审计、真实广播和未纳入支持矩阵的 Token/DeFi 语义属于交付范围之外 |
+| 本版本已验证范围 | 非 Fork 162 个测试通过，覆盖 canonical EntryPoint、账户部署、UserOperation、模块、赎回、风控、Hook 故障旁路和多账户路径；Fork 套件在 `test/fork/` 中，已在本机以 Mainnet 区块 26630584 重跑并通过（需注入 RPC） | 外部审计、真实广播和未纳入支持矩阵的 Token/DeFi 语义属于交付范围之外 |
 | 残余风险 | 即使测试通过仍由权限模型或外部依赖保留 | Owner 私钥失陷、EntryPoint/Bundler/Token 可用性、不可升级修复成本 |

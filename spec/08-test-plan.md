@@ -68,7 +68,7 @@ Date:
 | T-16 | 权限 | 任意 caller | 调用治理、规则、资产执行入口；分别覆盖 Owner、PolicyAdmin、EntryPoint、self | 只有规定角色成功；PolicyAdmin 不能直接执行资产 | INV-04/06/10 | P0 | 已验证 |
 | T-17 | 恶意模块 | 恶意 onInstall/onUninstall/reentrant module | 安装/卸载/回调期间重入 | 无权限提升；失败整体回滚 | INV-04/11 | P0 | 已验证 |
 | T-18 | 重入 | 恶意 Hook/Token/Target | 在 preCheck、token transfer、target fallback 中回入 | caller/selector 授权阻断或明确失败；状态不破坏 | INV-04/11 | P0 | 已验证 |
-| T-19 | 配置 | PolicyAdmin 有效，policyDelay>0 | queue 后早执行、到期执行、取消和重复执行；窗口中途调参 | 早执行失败；到期一次生效；重复执行失败；旧策略不中断；调参不清空已用值与窗口终点 | INV-10 | P1 | 已验证 |
+| T-19 | 配置 | PolicyAdmin 有效，policyDelay>0 | queue 后早执行、到期执行、取消和重复执行；已有待生效项时再次排队；窗口中途调参 | 早执行失败；到期一次生效；重复执行失败；第二次排队 revert `PolicyUpdatePending` 且待生效值与 `effectiveAt` 不变；取消后可重新排队；旧策略不中断；调参不清空已用值与窗口终点 | INV-10 | P1 | 已验证 |
 | T-20 | 失败回滚 | 目标 call 将 revert | 先触发计数更新再让目标失败 | 整个 tx revert，计数恢复原值 | INV-13 | P0 | 已验证 |
 | T-21a | Token 边界/失败路径 | 已配置该 token 策略，账户有余额 | 调用「无返回」「非 32 字节返回」「返回 `false`」三种 `transfer` | revert `AccountExecutionGuard.CallFailed`（无返回为 `CallFailed(0x)`，返回 `false` 为 `CallFailed(abi.encode(false))`）；目标未被调用；`spentInWindow` 与 `txCount` 仍为 0 | INV-03/13 | P0 | 已验证：`test_RevertWhen_ERC20ReturnsNoData`、`test_RevertWhen_ERC20ReturnsMalformedData`、`test_TokenReturnValueIsStrict`（均含计数归零断言） |
 | T-21b | Token 边界/攻击路径 | 回调型 token（`transfer` 返回 true 并完成扣款） | 调用该 token 的 `transfer`，由 token 在转账内回调账户 `execute` | **转账成功**（不是拒绝）；回调因账户 caller 检查失败；`spentInWindow` 按名义 `amount` 增加、`txCount` 为 1 | INV-04/11 | P1 | 已验证：`test_MaliciousTokenCallbackCannotReenterAccount`，结论为「回调被拒、token 未被拒」 |
@@ -83,6 +83,7 @@ Date:
 | T-29 | 配置段隔离 | 已配置金额上限 5、窗口上限 10、次数 4 | 只走 `queueAmountPolicyUpdate` 改金额；只走 `queueFrequencyPolicyUpdate` 改次数；两条专用入口均不传 `enabled` | 未声明段完全不变（金额改动后次数仍为 4、频率窗长不变，反之亦然）；专用入口执行后两条策略 `enabled` 保持原值；只有 `queueLimitPolicyUpdate` 能改写 `enabled` | INV-10 | P0 | 已验证 |
 | T-30 | 待生效唯一性 | 同一 account+asset 已有一条 pending 配置 | 再次用三个任意入口排队；先 `cancelLimitPolicyUpdate` 后再排队 | 重复排队 revert `PolicyUpdatePending`；取消后可正常排队且只有最后一条生效 | INV-10 | P1 | 已验证 |
 | T-31 | Hook 自身不可用 | 绑定“恒 revert Hook”的账户 | Active 阶段执行；走完赎回时间锁后再次执行；Redeemed 后调用 Executor | Active 阶段 revert `HookUnavailable`（证明 Hook 在关键路径）；Redeemed 后转账成功、`riskHook()` 保持原值；Executor 仍 `ExecutorDisabledAfterRedemption` | INV-01/08/09 | P0 | 已验证 |
+| T-32 | 名单队列唯一性 | 同一 `account + target` 已有一条待生效名单决定 | 再次排队相反值；另一目标排队；`cancel` 后重新排队并执行 | 重复排队 revert `PolicyUpdatePending` 且原项不变；不同目标互不影响；取消后新值按新的 `effectiveAt` 生效 | INV-10 | P1 | 已验证 |
 
 ## 6. 单元测试细分
 
@@ -99,7 +100,7 @@ Date:
 - `EntryPointBinding`: Account/Factory 拒绝零地址、EOA、非 canonical 合约；测试替身只能放置到项目锁定的 canonical 地址，不能放宽生产构造器校验。
 - `OwnerValidator`: 65 字节签名、`v/r/s` 边界、错误账户、错误 digest、共享 Validator 的账户隔离、无效签名返回 `SIG_VALIDATION_FAILED`，以及 Account 对 `validationData` 的原样透传；补充非零 packed validationData（含 validAfter/validUntil）的 Account/EntryPoint 集成边界。不在 Validator 中测试 nonce 写入，因为 nonce 由 EntryPoint 管理。
 - `PolicyManagerConfig`: `AmountInput` / `FrequencyInput` 的零额度语义、`windowSeconds` 非零、单笔上限不大于窗口上限、pending 生效时间、取消和重复执行、配置段隔离（调整一条策略不覆盖另一条）、专用入口不改写 `enabled`、待生效配置不可被二次排队覆盖、窗口中途调参不清空计数、`resetWindow` 不受 `policyDelay` 约束并发出 `WindowReset`。
-- `DenylistPolicy`: 目标地址与资产地址分别 denylist，queue/execute/cancel 全部走 delay，未配置账户和非 PolicyAdmin 失败。
+- `DenylistPolicy`: 目标地址与资产地址分别 denylist，queue/execute/cancel 全部走 delay，同一 `(account, target)` 已有待生效项时再次排队 revert `PolicyUpdatePending`，未配置账户和非 PolicyAdmin 失败。
 - `RiskControlHookContext`: `preCheck` 返回的完整 account/caller/value/mode/executionCalldata/contextHash/bypassed 编码、`postCheck` 的 account 约束和 contextHash 重算，以及篡改上下文失败。
 - `RedemptionState`: `Active -> RedemptionPending -> Redeemable -> Redeemed`、Pending 取消、边界时间、公开 mature、Owner-only complete，以及 Redeemed 后账户侧不再调用 Hook 但不卸载。
 - `HookFailureBypass`: 绑定“恒失败 Hook”的账户在 Active 阶段执行必须 revert（证明 Hook 仍在关键路径上）；走完赎回时间锁后同一账户可正常转账且 `riskHook()` 未被改写；Redeemed 后 Executor 仍被拒（`ExecutorDisabledAfterRedemption`）。
@@ -131,9 +132,9 @@ Date:
 | --- | --- |
 | `forge fmt --check` | 通过 |
 | `forge build` | 通过，Solidity `0.8.27`；无 Solidity 编译错误，仅有本机 Foundry signature cache 写入权限警告 |
-| `forge test --no-match-path 'test/fork/**'` | 150 passed、0 failed、0 skipped；包含 Handler 无静默 catch、赎回状态模型、三类 Batch 子调用回滚、Hook contextHash 篡改、Hook 自身恒失败下的赎回旁路、恶意 Token 回调和 UserOperation 执行失败测试；Invariant 输出的预期无效操作 revert 保留在 Foundry 统计中 |
+| `forge test --no-match-path 'test/fork/**'` | 151 passed、0 failed、0 skipped；包含 Handler 无静默 catch、赎回状态模型、三类 Batch 子调用回滚、Hook contextHash 篡改、Hook 自身恒失败下的赎回旁路、恶意 Token 回调和 UserOperation 执行失败测试；Invariant 输出的预期无效操作 revert 保留在 Foundry 统计中 |
 | `forge test --match-path 'test/fork/*.t.sol'` | 11 passed、0 failed、0 skipped；11 个用例真实连接 Mainnet Fork 并完成断言 |
-| `forge coverage --report summary --no-match-path 'test/fork/**'` | 150 passed、0 failed、0 skipped；全仓库汇总为 73.07% lines、70.97% statements、55.26% branches、83.15% functions；源码过滤后的 `src/` 加权总计为 98.00% lines、95.45% statements、77.83% branches、100% functions |
+| `forge coverage --report summary --no-match-path 'test/fork/**'` | 151 passed、0 failed、0 skipped；全仓库汇总为 73.09% lines、71.00% statements、55.39% branches、83.15% functions；源码过滤后的 `src/` 加权总计为 98.01% lines、95.45% statements、77.93% branches、100% functions |
 | `forge snapshot --check --no-match-path 'test/fork/**'` | 基线入库阶段通过；当前阶段 `.gas-snapshot` 未入库，CI 改为生成并上传 artifact，见 T-25。Gas snapshot 只作为性能回归基线，不改变功能和权限结论 |
 | Mainnet Fork，区块 `26630584` | 11 passed、0 failed、0 skipped；覆盖真实 EntryPoint、ERC-20、UserOperation、账户部署、赎回和风控路径；多账户与模块生命周期的重复 Fork 用例已移除 |
 | Sepolia `DeployAll` dry-run | 通过，chain id `11155111`，未使用 `--broadcast`，未产生真实链上部署 |

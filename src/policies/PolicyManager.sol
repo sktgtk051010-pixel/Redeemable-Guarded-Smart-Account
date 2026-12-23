@@ -393,6 +393,8 @@ contract PolicyManager is IPolicyManager, RiskEvents {
 
     /**
      * @notice 为账户排队一项延迟生效的 denylist 更新。
+     * @dev 每个 (account, target) 同时只允许一条待生效更新；已有待生效更新时 revert `PolicyUpdatePending`，
+     *      必须先 cancelDenylistPolicyUpdate 再重新排队，避免静默覆盖已公示的生效时间。
      * @param account 智能账户地址
      * @param target 目标地址
      * @param denied 是否将目标列入 denylist
@@ -403,6 +405,7 @@ contract PolicyManager is IPolicyManager, RiskEvents {
         onlyPolicyAdmin(account)
     {
         if (target == address(0)) revert CommonErrors.InvalidTarget(target);
+        if (_pendingDenylist[account][target].exists) revert PolicyUpdatePending();
 
         uint64 effectiveAt = _effectiveAt(_accounts[account].policyDelay);
         _pendingDenylist[account][target] = PendingDenylist({exists: true, denied: denied, effectiveAt: effectiveAt});

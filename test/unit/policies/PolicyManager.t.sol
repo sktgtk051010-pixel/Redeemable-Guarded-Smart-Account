@@ -272,6 +272,27 @@ contract PolicyManagerTest is AccountFixture {
         assertEq(amount.windowSeconds, 200);
     }
 
+    // 测试同一名单地址已有待生效更新时禁止再次排队，必须先显式取消
+    function test_RevertWhen_DenylistUpdateAlreadyPending() public {
+        policyManager.queueDenylistPolicyUpdate(address(account), address(target), true);
+
+        vm.expectRevert(PolicyManager.PolicyUpdatePending.selector);
+        policyManager.queueDenylistPolicyUpdate(address(account), address(target), false);
+
+        // 另一目标不受影响，同账户同目标的唯一性只按 (account, target) 计算
+        policyManager.queueDenylistPolicyUpdate(address(account), address(token), true);
+
+        // 取消后可重新排队，并且只有新排队的值生效
+        policyManager.cancelDenylistPolicyUpdate(address(account), address(target));
+        policyManager.queueDenylistPolicyUpdate(address(account), address(target), false);
+        vm.warp(block.timestamp + POLICY_DELAY + 1);
+        policyManager.executeDenylistPolicyUpdate(address(account), address(target));
+        policyManager.executeDenylistPolicyUpdate(address(account), address(token));
+
+        assertFalse(policyManager.denylisted(address(account), address(target)));
+        assertTrue(policyManager.denylisted(address(account), address(token)));
+    }
+
     // 构造测试用的金额段输入
     function _amountInput(uint128 single, uint128 window, uint32 seconds_)
         private

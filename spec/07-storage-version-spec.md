@@ -55,8 +55,9 @@ RedemptionManager inherited storage
 └── state
 
 PolicyManager ordinary storage
-├── account => policyAdmin / policyDelay / initialized
-└── account => asset/target => pending config + effectiveAt
+│   ├── account => policyAdmin / policyDelay / initialized
+├── account => asset => 至多一条 pending 配置 + effectiveAt
+└── account => target => 至多一条 pending 名单决定 + effectiveAt
 
 PolicyManager immutable configuration (embedded in runtime bytecode)
 ├── trustedHook
@@ -72,6 +73,8 @@ OwnerValidator ordinary mapping
 ```
 
 实现不可新增未记录的状态变量而不更新本文件。结构体字段顺序、窄整数宽度和 mapping key 顺序变更均视为重新部署所需的版本变更。
+
+两条 pending 槽位都是“按 key 唯一”的单值槽位：`(account, asset)` 与 `(account, target)` 各至多一条待生效项，没有数组或队列。第二次排队不覆盖已有项，而是 revert `PolicyUpdatePending`；`cancel*` 只删除该 key 对应的那一条。检索待生效值时只认这两个 mapping，不存在“某 key 有多条历史待生效项”的读取路径。
 
 ## 6. 代理与 ERC-1967 适用性
 

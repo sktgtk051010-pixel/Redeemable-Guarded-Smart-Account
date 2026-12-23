@@ -189,7 +189,7 @@
 - **采用**：B。`AmountInput` / `FrequencyInput` 各自不含 `enabled`；`queueAmountPolicyUpdate`、`queueFrequencyPolicyUpdate` 只声明各自段，`queueLimitPolicyUpdate(account, asset, bool enabled, AmountInput, FrequencyInput)` 是唯一的整体配置入口；`PendingPolicy` 记录 `writeAmount` / `writeFrequency` / `writeEnabled`，`execute` 只写已声明的段。三个 queue 入口在已有 pending 时 revert `PolicyUpdatePending`。
 - **理由**：A 只是把“漏填即清零”换成“漏设掩码即不写”，API 仍然误导；C 会让两条策略的开关各自可写，很容易配出“金额开、频率关”的矛盾状态，而这个状态的表现就是该资产被 `PolicyMissing` 拒绝、极难排查。B 让“改额度”与“开关风控”成为两种决策、两个入口，误伤在类型层面不可能发生。
 - **限制**：接口从 1 个 queue 入口变成 3 个，事件参数携带段标记；需要整体暂停某资产时必须走整体入口并同时给出两个结构体。`enabled == false` 表示该资产不再通过风控检查（不是跳过限额），必须在文档和用户指南中显式说明。待生效唯一性要求运维在替换配置前先 `cancelLimitPolicyUpdate`，多一步但避免静默替换。
-- **安全影响**：消除了“调整一条规则导致另一条规则归零”的拒绝服务面，也消除了“收紧配置在延迟窗口内被更宽松配置悄悄替换”的治理面。残余风险转为 PolicyAdmin 自身的权限信任边界（见 ADR-017）。
+- **安全影响**：消除了“调整一条规则导致另一条规则归零”的拒绝服务面，也消除了“收紧配置在延迟窗口内被更宽松配置悄悄替换”的治理面。名单队列随后统一到同一语义：`queueDenylistPolicyUpdate` 在 `(account, target)` 已有待生效项时同样 revert `PolicyUpdatePending`，避免两条同构的延迟队列给出相反行为。残余风险转为 PolicyAdmin 自身的权限信任边界（见 ADR-017）。
 - **重新评估**：若将来支持按策略段独立延迟或按策略段审计视图，可在此基础上为每个段引入独立 pending 槽位；但必须保持“段之间不互相写入”这一不变式。
 
 ## ADR-020：赎回旁路判定上移到账户侧，不引入摘钩入口

@@ -60,7 +60,7 @@ PolicyAdmin 同样是一次绑定、不可轮换的治理地址。它不能直�
 | INV-06 | Account `installed[MODULE_TYPE_EXECUTOR][msg.sender]`、非 Redeemed 状态和 `target != address(this)` 检查 | `executeFromExecutor` | `UnsupportedExecutor`、Executor 状态/账户目标错误 | T-12,T-16 |
 | INV-07 | Hook 仅放行有限治理 selector；Executor 入口额外拒绝所有账户 self-call | self-call execution | `ExecutorCannotCallAccount` | T-11,T-12 |
 | INV-08/09 | Account redemption state machine；账户侧 `isRiskBypassed()`（`redemptionState == Redeemed`）决定是否调用 Hook，Redeemed 后旁路；Hook 内部保留同判据作为纵深 | `initiate/cancel/mature/completeRedemption`、执行入口 | 赎回状态和时间锁 `require` 字符串 | T-13–T-15,T-31 |
-| INV-10 | PolicyManager 的 `policyAdmin`、pending config、`effectiveAt`；限额配置更新只改本次声明的策略段（金额段 / 频率段 / 启用开关），窗口状态（`windowEnd`、`spentInWindow`、`txCount`）只能由开窗和显式 `resetWindow` 改写；同一 `account + asset` 的待生效配置不能被第二次排队覆盖 | `queueAmountPolicyUpdate` / `queueFrequencyPolicyUpdate` / `queueLimitPolicyUpdate` / `executeLimitPolicyUpdate` / `cancelLimitPolicyUpdate`、`resetWindow`、denylist 同类接口 | `OnlyPolicyAdmin`、`PolicyUpdatePending`、策略延迟/待生效状态 `require` 字符串；`WindowAlreadyExceeded` / `WindowCountAlreadyExceeded` | T-19,T-28,T-29,T-30 |
+| INV-10 | PolicyManager 的 `policyAdmin`、pending config、`effectiveAt`；限额配置更新只改本次声明的策略段（金额段 / 频率段 / 启用开关），窗口状态（`windowEnd`、`spentInWindow`、`txCount`）只能由开窗和显式 `resetWindow` 改写；同一 `(account, asset)` 的限额待生效配置与同一 `(account, target)` 的名单待生效配置都不能被第二次排队覆盖 | `queueAmountPolicyUpdate` / `queueFrequencyPolicyUpdate` / `queueLimitPolicyUpdate` / `executeLimitPolicyUpdate` / `cancelLimitPolicyUpdate`、`resetWindow`、`queueDenylistPolicyUpdate` / `executeDenylistPolicyUpdate` / `cancelDenylistPolicyUpdate` | `OnlyPolicyAdmin`、`PolicyUpdatePending`、策略延迟/待生效状态 `require` 字符串；`WindowAlreadyExceeded` / `WindowCountAlreadyExceeded` | T-19,T-28,T-29,T-30,T-32 |
 | INV-11 | Validator/Hook 的 `onInstall` 回调只由 Account 初始化/治理路径触发 | `initialize`、module lifecycle | 回调 revert 时整笔交易回滚 | T-17,T-18 |
 | INV-12 | `ExecutionDecoder.isSupported`、selector/长度解析和 Hook 资产形状校验 | all execution modes | `UnsupportedExecutionMode`、`UnsupportedCallShape` | T-03,T-04,T-09 |
 | INV-13 | EVM 原子回滚覆盖 Hook 计数、目标 call 和 `postCheck` | single/batch target revert | 交易 revert，计数保持原值 | T-20 |
@@ -77,6 +77,6 @@ P0：INV-01、04、05、08、09、12、16；P1：INV-02、03、06、07、10、13
 
 ## 6. 当前验证状态与解释边界
 
-当前仓库已完成 `forge build` 和 `forge fmt --check`；非 Fork 回归为 150 passed、0 failed、0 skipped（37 个 suite）。Fork 测试文件未随版本库提供。测试覆盖本项目定义的 INV-01–INV-16 核心路径；结论适用于本项目枚举的账户、入口和资产语义。
+当前仓库已完成 `forge build` 和 `forge fmt --check`；非 Fork 回归为 151 passed、0 failed、0 skipped（37 个 suite）。Fork 测试文件未随版本库提供。测试覆盖本项目定义的 INV-01–INV-16 核心路径；结论适用于本项目枚举的账户、入口和资产语义。
 
 这些不变量只覆盖本项目枚举的账户、入口和资产语义，不覆盖任意 ERC-20、任意模块、任意代理、链下服务或 Owner 私钥安全；这些内容属于产品信任边界。

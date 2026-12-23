@@ -85,6 +85,8 @@
 
 PolicyAdmin 可以排队禁止某个目标地址。配置必须等待 `policyDelay` 到期后才生效。denylist 命中时目标不会被调用。
 
+同一个目标地址同时只能有一条待生效的名单决定：若已排了“禁止 A”，之后想改成“放行 A”，第二次排队会被拒绝（`PolicyUpdatePending`），必须先撤销原来那条再提交新的。撤销后 `policyDelay` 从新提交时刻重新计算。限额和名单遵循同一套规则。
+
 ### 单笔金额
 
 ETH 使用原生 ETH 数量；ERC-20 使用 Token 原始单位。单笔金额超过 `maxSingleAmount` 会被拒绝。

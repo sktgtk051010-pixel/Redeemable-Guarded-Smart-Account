@@ -242,6 +242,8 @@ FrequencyInput {
 
 **待生效配置唯一性**：同一 `account + asset` 只有一个 pending 槽位。已有待生效配置时，三个 queue 入口都 revert `PolicyUpdatePending`，必须显式 `cancelLimitPolicyUpdate` 后才能重新排队；不接受第二次排队静默替换已经公开可见、可能已被审核的配置。需要清空窗口时使用独立的 `resetWindow`，不要依赖配置更新产生副作用。
 
+**名单队列同构规则**：`queueDenylistPolicyUpdate` 遵循同一条唯一性规则——同一 `account + target` 同时只有一条待生效名单更新，已有待生效项时再排队 revert `PolicyUpdatePending`，必须先 `cancelDenylistPolicyUpdate` 才能重新排队。这样限额队列与名单队列给出同一套运维语义：**想改已排队的内容，先撤销再重新排队**，撤销后 `effectiveAt` 从新提交时刻重新计算。
+
 ## 7. 接口级安全约束
 
 1. 所有外部状态改变函数必须有显式 caller 检查，或在规约中明确标注为 permissionless（当前仅 `matureRedemption` 属于公开成熟记录入口），不依赖“只有前端会调用”。

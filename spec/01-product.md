@@ -16,7 +16,7 @@
 
 **当前架构约束**：不可升级账户内核；单一强制 RiskControlHook 编排三个独立策略；只支持可解析的 ETH/有限 ERC-20 转账；拒绝 delegatecall、未知 selector 和复杂 token 语义；Executor 只有经账户治理安装后可用；只有 `Redeemed` 可逻辑旁路。
 
-**验证状态**：当前 `src/` 已有核心合约并通过 `forge build`；非 Fork 回归为 150 passed、0 failed、0 skipped（37 个 suite），`forge fmt --check` 通过。Fork 测试文件已不随版本库提供，回归口径以非 Fork 为准。源码过滤后的覆盖率为 98.00% lines、95.45% statements、77.83% branches、100% functions。真实广播和外部审计属于项目代码交付范围之外，命令与结果记录见 [`./08-test-plan.md`](./08-test-plan.md)。
+**验证状态**：当前 `src/` 已有核心合约并通过 `forge build`；非 Fork 回归为 151 passed、0 failed、0 skipped（37 个 suite），`forge fmt --check` 通过。Fork 测试文件已不随版本库提供，回归口径以非 Fork 为准。源码过滤后的覆盖率为 98.01% lines、95.45% statements、77.93% branches、100% functions。真实广播和外部审计属于项目代码交付范围之外，命令与结果记录见 [`./08-test-plan.md`](./08-test-plan.md)。
 
 **阅读顺序**：先读本文，再读 [`./02-system-architecture.md`](./02-system-architecture.md)、[`./03-module-spec.md`](./03-module-spec.md)、[`./04-permission-invariants.md`](./04-permission-invariants.md)、[`./05-risk-security-spec.md`](./05-risk-security-spec.md)、[`./06-tradeoff-decision.md`](./06-tradeoff-decision.md)、[`./07-storage-version-spec.md`](./07-storage-version-spec.md)、[`./08-test-plan.md`](./08-test-plan.md) 和 [`./09-roadmap.md`](./09-roadmap.md)。
 
@@ -102,7 +102,7 @@
 
 - `forge build` 已使用 Solidity 0.8.27 成功完成。
 - `forge fmt --check` 通过。
-- `forge test` 的非 Fork 范围已覆盖单元、集成、e2e、fuzz、invariant 和安全测试，共 150 个用例通过；Fork 测试未随版本库提供，实际结果见 [`./08-test-plan.md`](./08-test-plan.md)。
+- `forge test` 的非 Fork 范围已覆盖单元、集成、e2e、fuzz、invariant 和安全测试，共 151 个用例通过；Fork 测试未随版本库提供，实际结果见 [`./08-test-plan.md`](./08-test-plan.md)。
 - 当前源码没有 Upgrade 合约；账户、Hook、PolicyManager、策略、Validator 和 Factory 均为不可升级部署。赎回与模块治理是 Account 内部继承的真实组件，不是独立部署的资产控制主体。
 
 ## 8. 安全假设
@@ -123,7 +123,7 @@
 | --- | --- | --- |
 | A-01 | Active、RedemptionPending、Redeemable 状态下的所有受支持资产出口都通过 Risk Hook；未知入口失败 | INV-01、T-01/T-02/T-05 |
 | A-02 | denylist、单笔限额、固定窗口金额/次数按统一单位执行；窗口中途调参不重复发放额度 | INV-02/10、T-06/T-07/T-08/T-28 |
-| A-02b | 限额配置按策略段独立提交：调整金额不覆盖频率配置、反之亦然；启用开关只能由整体入口改写；同一资产待生效配置不可被二次排队覆盖 | INV-10、T-29/T-30 |
+| A-02b | 限额配置按策略段独立提交：调整金额不覆盖频率配置、反之亦然；启用开关只能由整体入口改写；同一资产或同一名单目标的待生效配置不可被二次排队覆盖 | INV-10、T-29/T-30/T-32 |
 | A-03 | 普通卸载、自调用、批量和未授权 Executor 不能解除 Hook | INV-04/05/07、T-10/T-11/T-12 |
 | A-04 | 赎回在等待期内仍强制风控，到期后只能通过 Owner 完成逻辑旁路 | INV-08、T-13/T-14/T-15 |
 | A-05 | 状态布局、依赖版本和部署参数可复现 | [`./07-storage-version-spec.md`](./07-storage-version-spec.md)、T-24 |

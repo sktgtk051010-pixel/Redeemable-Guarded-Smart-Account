@@ -83,6 +83,14 @@ function isRiskBypassed() external view returns (bool);
 
 治理白名单（`initiateRedemption`、`cancelRedemption`、`matureRedemption`、`completeRedemption`、`installModule`、`uninstallModule`）与 `isGovernanceExecution` 由 `ExecutionDecoder` 单点实现，账户准入与 `RiskControlHook._checkPolicies` 共用，避免两处判据漂移。
 
+**新增治理入口的同步义务**：白名单是“账户自调用唯一放行集合”，不在白名单里的账户自调用会被 `requireAdmissible` 以 `UnsupportedCallShape` 拒绝。因此每次在账户侧新增一个需要由 Owner 或账户自身发起的治理函数（例如新的状态切换入口），必须在同一个提交里完成三件事，否则该入口会被自己的准入拦掉：
+
+1. 在 `ExecutionDecoder` 增加对应 selector 常量，并加入 `isGovernanceSelector` 的判定；
+2. 在 `test/unit/account/ShapeAdmission.t.sol` 补一条“治理 self-call 放行”负向与正向断言（现有 `test_RedeemedAllowsGovernanceSelfCall` 只覆盖已有 selector）；
+3. 在 `guide/TRANSACTION_SUPPORT.md` 的治理行与 `spec/02` 治理表中登记该入口。
+
+反方向同样成立：删除或改名一个治理函数时，白名单常量与用例必须同步删除，遗留常量会让一个已不存在的 selector 仍然通过形状准入。
+
 准入不含策略：资产是否已配置、是否命中 denylist、金额与次数是否超限，全部由 Hook 与 `PolicyManager` 负责，因此已赎回账户仍可转出未配置资产，但不可能提交 `approve`、`transferFrom`、NFT 或任意协议调用。
 
 ### 2.4 工厂接口与账户地址的决定因素

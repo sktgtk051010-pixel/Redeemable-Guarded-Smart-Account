@@ -27,7 +27,7 @@
 | Hook | `hooks/RiskControlHook.sol` | `preCheck/postCheck`、治理 selector、赎回旁路、Hook 自身恒失败时的账户侧旁路、Hook 永久不可卸载 |
 | PolicyManager | `policies/PolicyManager.sol` | 账户注册、PolicyAdmin、pending delay、策略顺序和 Hook-only check |
 | Policies | `DenylistPolicy`、`AmountLimitPolicy`、`FrequencyLimitPolicy` | denylist、单笔/窗口金额、固定窗口次数和策略级访问控制 |
-| Execution library | `ExecutionDecoder` | mode 高位保留位、single/batch、packed calldata、selector/长度边界；`requireSupportedShape` / `requireAdmissible` 的形状判定与治理白名单 |
+| Execution library | `ExecutionDecoder` | mode 高位保留位、single/batch、packed calldata、selector/长度边界；`requireSupportedShape` / `requireAdmissible` 的形状判定与治理白名单；治理白名单每新增一个 selector 必须同步补“放行 + 未知 self-call 拒绝”各一条断言（义务见 `spec/03` §2.3） |
 | Interface boundary | `AccountInterfaces.sol` | Packed UserOperation、EntryPoint v0.7、Validator/Hook 回调 ABI 和 view 语义 |
 | 内部组件 | `AccountExecutionGuard`、`RedemptionManager`、`RedemptionTimelock`、`ModuleLifecycleGuard` | 以继承后的实际 Account 入口测试执行保护、状态机和模块治理 |
 

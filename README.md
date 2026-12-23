@@ -182,7 +182,7 @@ forge test --no-match-path 'test/fork/**'
 forge test --match-path 'test/fork/*.t.sol'
 ```
 
-最近一次本地回归记录为 2026-12-23，在加入 T-22d 用例后重跑。源码基线用“最后一次触及 `src/`、`test/`、`script/` 的提交”表示，推导命令为 `git log -1 --format=%h -- src test script`；这样纯文档提交不会让记录失真。工具链为 forge 1.7.1（dist，Commit SHA `4072e48705af9d93e3c0f6e29e93b5e9a40caed8`，与 `forge --version` 实测一致）、Solc 0.8.27：`forge fmt --check`、`forge build` 与非 Fork 回归均通过；非 Fork 为 175 passed、0 failed、0 skipped（42 个 suite）。具体数字以复核命令输出为准，`spec/08` §9.1 只记录基线与命令、不复述用例数。`test/fork/` 下的 Fork 套件已在本机以 Mainnet 区块 26630584 重跑并通过（需注入 RPC），该结果已并入 `spec/08` §9.1 基线。覆盖率必须按下方“主源码口径”读取，不能把脚本、测试夹具和 Mock 纳入主源码指标。
+最近一次本地回归记录为 2026-12-23，在加入 T-22d 与 T-23b 用例后重跑。源码基线用“最后一次触及 `src/`、`test/`、`script/` 的提交”表示，推导命令为 `git log -1 --format=%h -- src test script`；这样纯文档提交不会让记录失真。工具链为 forge 1.7.1（dist，Commit SHA `4072e48705af9d93e3c0f6e29e93b5e9a40caed8`，与 `forge --version` 实测一致）、Solc 0.8.27：`forge fmt --check`、`forge build` 与非 Fork 回归均通过；非 Fork 为 176 passed、0 failed、0 skipped（43 个 suite）。具体数字以复核命令输出为准，`spec/08` §9.1 只记录基线与命令、不复述用例数。`test/fork/` 下的 Fork 套件已在本机以 Mainnet 区块 26630584 重跑并通过（需注入 RPC），该结果已并入 `spec/08` §9.1 基线。覆盖率必须按下方“主源码口径”读取，不能把脚本、测试夹具和 Mock 纳入主源码指标。
 
 ## 当前边界
 
